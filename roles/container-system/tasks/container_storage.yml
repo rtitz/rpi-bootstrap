@@ -1,8 +1,8 @@
 ---
 # ==============================================================================
-# STORAGE PROVISIONING
+# STORAGE PROVISIONING (BTRFS TOP-LEVEL SUBVOLUME ARCHITECTURE)
 # ==============================================================================
-- name: Establish target mounting nodes for the storage pool
+- name: Establish target mounting nodes for the storage pool and subvolumes
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -10,23 +10,91 @@
     owner: root
     group: root
   become: true
-  become_user: root
   loop:
+    - /mnt/btrfs-root
     - "{{ storage_mount_path }}"
-    - /var/lib/containers # Generic landing pad for container engine root layers
+    - /var/log
+    - /var/lib/containers
 
-- name: Force immediate mount of the physical partition via label
+- name: Temporarily mount Btrfs top-level root (subvolid=5) to manage subvolumes
+  ansible.posix.mount:
+    path: /mnt/btrfs-root
+    src: "LABEL={{ storage_label }}"
+    fstype: btrfs
+    opts: defaults,noatime,subvolid=5
+    state: ephemeral
+  become: true
+
+- name: Check existing top-level Btrfs subvolumes
+  ansible.builtin.stat:
+    path: "/mnt/btrfs-root/{{ item }}"
+  become: true
+  register: btrfs_subvols
+  loop:
+    - "@storage"
+    - "@logs"
+    - "@containers"
+
+- name: Create missing top-level Btrfs subvolumes
+  ansible.builtin.command:
+    cmd: "btrfs subvolume create /mnt/btrfs-root/{{ item.item }}"
+  become: true
+  when: not item.stat.exists
+  loop: "{{ btrfs_subvols.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Check if @logs subvolume is already populated
+  ansible.builtin.find:
+    paths: /mnt/btrfs-root/@logs
+  become: true
+  register: existing_storage_logs
+
+- name: Sync initial SD card logs to @logs subvolume before first mount
+  ansible.builtin.command:
+    cmd: "rsync -aHAX /var/log/ /mnt/btrfs-root/@logs/"
+  become: true
+  when:
+    - ansible_facts['mounts'] | selectattr('mount', 'equalto', '/var/log') | list | length == 0
+    - existing_storage_logs.matched == 0
+
+- name: Unmount temporary Btrfs top-level root
+  ansible.posix.mount:
+    path: /mnt/btrfs-root
+    state: unmounted
+  become: true
+
+- name: Remove temporary Btrfs top-level mount directory
+  ansible.builtin.file:
+    path: /mnt/btrfs-root
+    state: absent
+  become: true
+
+# ==============================================================================
+# SUBVOLUME MOUNT ENFORCEMENT (/etc/fstab)
+# ==============================================================================
+- name: Configure primary @storage subvolume mount in /etc/fstab
   ansible.posix.mount:
     path: "{{ storage_mount_path }}"
     src: "LABEL={{ storage_label }}"
-    fstype: btrfs # ext4
-    opts: defaults,noatime,commit=30,compress=zstd:1,autodefrag,subvol=@storage,nofail # For ext4: defaults,noatime,commit=30,nofail
+    fstype: btrfs
+    opts: defaults,noatime,commit=30,compress=zstd:1,autodefrag,subvol=@storage,nofail
     state: mounted
   become: true
-  become_user: root
-  changed_when: false
 
-- name: Generate persistent system directories inside the storage pool
+- name: Configure @logs and @containers subvolume mounts in /etc/fstab
+  ansible.posix.mount:
+    path: "{{ item.path }}"
+    src: "LABEL={{ storage_label }}"
+    fstype: btrfs
+    opts: "defaults,noatime,commit=30,compress=zstd:1,subvol={{ item.subvol }},nofail"
+    state: mounted
+  become: true
+  loop:
+    - { path: "/var/log", subvol: "@logs" }
+    - { path: "/var/lib/containers", subvol: "@containers" }
+
+- name: Generate persistent data directories inside @storage
   ansible.builtin.file:
     path: "{{ storage_mount_path }}/{{ item }}"
     state: directory
@@ -34,30 +102,30 @@
     owner: root
     group: root
   become: true
-  become_user: root
   loop:
-    - system-logs
-    - system-tmp
-    - system-coredump
-    - container-root
     - backup
     - home
 
-- name: Check if storage log folder is already populated
-  ansible.builtin.find:
-    paths: "{{ storage_mount_path }}/system-logs"
+- name: Ensure correct file permission modes on active system runtime nodes
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+    owner: root
+    group: "{{ item.group | default('root') }}"
   become: true
-  become_user: root
-  register: existing_storage_logs
+  loop:
+    - { path: "/var/log", mode: "0755", group: "root" }
+    - { path: "/var/lib/containers", mode: "0711" } # 0711 lets rootless graph drivers explore nested boundaries
 
-- name: Sync active SD card logs to storage before the bind mount takes over
-  ansible.builtin.command:
-    cmd: "rsync -aX /var/log/ {{ storage_mount_path }}/system-logs/"
+- name: Force systemd-journald to persist logs on the external storage partition
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/journald.conf
+    regexp: '^#?Storage='
+    line: 'Storage=persistent'
+    state: present
   become: true
-  become_user: root
-  when: 
-    - ansible_facts['mounts'] | selectattr('mount', 'equalto', '/var/log') | list | length == 0
-    - existing_storage_logs.matched == 0
+  notify: Restart Journald
 
 # ==============================================================================
 # AUTOMATED BTRFS PERFORMANCE AND INTEGRITY MAINTENANCE SYSTEM
@@ -70,7 +138,6 @@
     mode: '0755'
     content: "{{ item.content }}"
   become: true
-  become_user: root
   loop:
     - name: btrfs-maintenance-balance.sh
       content: |
@@ -103,7 +170,6 @@
       IOSchedulingClass=idle
       CPUSchedulingPolicy=idle
   become: true
-  become_user: root
   loop:
     - btrfs-maintenance-balance
     - btrfs-maintenance-scrub
@@ -127,7 +193,6 @@
       [Install]
       WantedBy=timers.target
   become: true
-  become_user: root
   loop:
     - name: btrfs-maintenance-balance
       schedule: "{{ btrfs_balance_schedule }}"
@@ -141,49 +206,6 @@
     enabled: true
     daemon_reload: true
   become: true
-  become_user: root
   loop:
     - btrfs-maintenance-balance
     - btrfs-maintenance-scrub
-
-# ==============================================================================
-# BIND MOUNT ENFORCEMENT (REQUIRED TO MATCH REPO LAYOUT)
-# ==============================================================================
-- name: Configure persistent system and engine bind mounts in /etc/fstab
-  ansible.posix.mount:
-    path: "{{ item.path }}"
-    src: "{{ item.src }}"
-    fstype: none
-    opts: "defaults,bind,noatime,nofail"
-    state: mounted
-  become: true
-  loop:
-    - { path: "/var/log", src: "{{ storage_mount_path }}/system-logs" }
-    - { path: "/var/tmp", src: "{{ storage_mount_path }}/system-tmp" }
-    - { path: "/var/lib/containers", src: "{{ storage_mount_path }}/container-root" }
-    - { path: "/var/lib/systemd/coredump", src: "{{ storage_mount_path }}/system-coredump" }
-
-- name: Ensure correct file permission modes on active system runtime nodes
-  ansible.builtin.file:
-    path: "{{ item.path }}"
-    state: directory
-    mode: "{{ item.mode }}"
-    owner: root
-    group: "{{ item.group | default('root') }}"
-  become: true
-  become_user: root
-  loop:
-    - { path: "/var/log", mode: "0755", group: "root" }
-    - { path: "/var/tmp", mode: "1777" } # 1777 enforces the sticky bit required for system shared tmp
-    - { path: "/var/lib/containers", mode: "0711" } # 0711 lets rootless graph drivers explore nested boundaries
-    - { path: "/var/lib/systemd/coredump", mode: "0755" } # Required for secure systemd-coredump processing
-
-- name: Force systemd-journald to persist logs on the external storage partition
-  ansible.builtin.lineinfile:
-    path: /etc/systemd/journald.conf
-    regexp: '^#?Storage='
-    line: 'Storage=persistent'
-    state: present
-  become: true
-  become_user: root
-  notify: Restart Journald

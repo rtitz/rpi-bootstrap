@@ -2,17 +2,19 @@
 Description=Systemd wrapper for {{ item.name }} container stack
 After=network-online.target
 Wants=network-online.target
+RequiresMountsFor={{ container_user_home }}
 
 [Service]
 Type=simple
 WorkingDirectory={{ container_user_home }}
 Restart=always
+RestartSec=10
 
 # Route background hooks straight to your persistent unprivileged runtime sockets
 Environment="XDG_RUNTIME_DIR=/run/user/{{ container_uid }}"
 
-# 1. Self-healing Git deployment layout
-ExecStartPre=/bin/bash -c '\
+# 1. Self-healing Git deployment layout ('-' allows booting offline from existing clone)
+ExecStartPre=-/bin/bash -c '\
   if [ ! -d "{{ item.name }}" ]; then \
     git clone -b {{ item.branch }} {{ item.repo_url }} {{ item.name }}; \
   else \
