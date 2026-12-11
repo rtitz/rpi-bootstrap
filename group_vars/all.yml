@@ -35,8 +35,8 @@ monitored_containers:
   - name: homeassistant
     repo_url: "git@github.com:rtitz/homeassistant-container.git"
     branch: main
-    present: true
-    enabled: true
+    present: false
+    enabled: false
 
   - name: wallbox-controller
     repo_url: "git@github.com:rtitz/wallbox-controller.git"
