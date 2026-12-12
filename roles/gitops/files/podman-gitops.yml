@@ -6,7 +6,7 @@ stacks:
     mode: rootless
     compose_file: compose.yaml
     present: true
-    enabled: true
+    enabled: false
 
   - name: wallbox-controller
     repo: git@github.com:rtitz/wallbox-controller.git
