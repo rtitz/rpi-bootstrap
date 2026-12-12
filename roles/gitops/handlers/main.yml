@@ -1,0 +1,11 @@
+---
+- name: Reload systemd and restart gitops timer
+  ansible.builtin.systemd:
+    name: podman-gitops.timer
+    state: restarted
+    daemon_reload: true
+
+- name: Trigger podman-gitops sync
+  ansible.builtin.systemd:
+    name: podman-gitops.service
+    state: started

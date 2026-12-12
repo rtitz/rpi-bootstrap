@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Podman GitOps Sync every {{ podman_gitops_interval }}
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ podman_gitops_interval }}
+Unit=podman-gitops.service
+
+[Install]
+WantedBy=timers.target

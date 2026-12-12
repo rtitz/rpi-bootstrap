@@ -35,40 +35,45 @@ container_gid: 1001
 container_user_home: "{{ storage_mount_path }}/home/{{ container_user }}"
 container_ssh_key: "{{ vault_container_ssh_key }}" # PUBLIC KEY IS: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO/T9Cr9TnhGMGGVkf1RIjyN1RzAohLSIJJSGBS7VV+Q
 
+
+podman_gitops_base_dir: "{{ storage_mount_path }}/gitops"
+podman_gitops_interval: "5min"
+
+# REPLACED WITH GITOPS
 # Simplified container tracking registry
-monitored_containers:
-  - name: homeassistant
-    repo_url: "git@github.com:rtitz/homeassistant-container.git"
-    branch: main
-    present: false
-    enabled: false
-
-  - name: wallbox-controller
-    repo_url: "git@github.com:rtitz/wallbox-controller.git"
-    branch: main
-    present: true
-    enabled: true
-
-  - name: solar-monitor
-    repo_url: "git@github.com:rtitz/solar-monitor.git"
-    branch: main
-    present: true
-    enabled: false
-
-  - name: wallbox-monitor
-    repo_url: "git@github.com:rtitz/wallbox-monitor.git"
-    branch: main
-    present: true
-    enabled: false
-
-  - name: go-nofity
-    repo_url: "git@github.com:rtitz/go-notify.git"
-    branch: main
-    present: true
-    enabled: true
-
-  - name: go-r53-dyndns
-    repo_url: "git@github.com:rtitz/go-r53-dyndns.git"
-    branch: main
-    present: true
-    enabled: false
+#monitored_containers:
+#  - name: homeassistant
+#    repo_url: "git@github.com:rtitz/homeassistant-container.git"
+#    branch: main
+#    present: false
+#    enabled: false
+#
+#  - name: wallbox-controller
+#    repo_url: "git@github.com:rtitz/wallbox-controller.git"
+#    branch: main
+#    present: true
+#    enabled: true
+#
+#  - name: solar-monitor
+#    repo_url: "git@github.com:rtitz/solar-monitor.git"
+#    branch: main
+#    present: true
+#    enabled: false
+#
+#  - name: wallbox-monitor
+#    repo_url: "git@github.com:rtitz/wallbox-monitor.git"
+#    branch: main
+#    present: true
+#    enabled: false
+#
+#  - name: go-nofity
+#    repo_url: "git@github.com:rtitz/go-notify.git"
+#    branch: main
+#    present: true
+#    enabled: true
+#
+#  - name: go-r53-dyndns
+#    repo_url: "git@github.com:rtitz/go-r53-dyndns.git"
+#    branch: main
+#    present: true
+#    enabled: false

@@ -17,11 +17,12 @@
       ansible.builtin.include_role:
         name: "{{ role_item }}"
       loop:
-        #- common
-        #- storage
-        #- firewall
-        #- container-system
-        - container-apps
+        - common
+        - storage
+        - firewall
+        - container-system
+        - gitops
+        #- container-apps # REPLACED BY gitops
       loop_control:
         loop_var: role_item
 

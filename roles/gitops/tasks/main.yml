@@ -1,0 +1,51 @@
+---
+- name: Ensure git and podman-compose are installed
+  ansible.builtin.apt:
+    name:
+      - git
+      - podman-compose
+    state: present
+
+- name: Ensure GitOps base directory exists
+  ansible.builtin.file:
+    path: "{{ podman_gitops_base_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Deploy GitOps stack configuration
+  ansible.builtin.copy:
+    src: podman-gitops.yml
+    dest: /etc/podman-gitops.yml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Trigger podman-gitops sync
+
+- name: Deploy GitOps sync script
+  ansible.builtin.template:
+    src: podman-gitops-sync.sh.j2
+    dest: /usr/local/bin/podman-gitops-sync.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Deploy systemd service and timer
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: podman-gitops.service.j2, dest: podman-gitops.service }
+    - { src: podman-gitops.timer.j2, dest: podman-gitops.timer }
+  notify: Reload systemd and restart gitops timer
+
+- name: Enable and start podman-gitops timer
+  ansible.builtin.systemd:
+    name: podman-gitops.timer
+    enabled: true
+    state: started
+    daemon_reload: true

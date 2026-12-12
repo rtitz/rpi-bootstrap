@@ -1,0 +1,49 @@
+# NODE: rootless or rootful
+stacks:
+  - name: homeassistant
+    repo: git@github.com:rtitz/homeassistant-container.git
+    branch: main
+    mode: rootless
+    compose_file: compose.yaml
+    present: true
+    enabled: true
+
+  - name: wallbox-controller
+    repo: git@github.com:rtitz/wallbox-controller.git
+    branch: main
+    mode: rootless
+    compose_file: compose.yaml
+    present: true
+    enabled: true
+
+  - name: solar-monitor
+    repo: git@github.com:rtitz/solar-monitor.git
+    branch: main
+    mode: rootless
+    compose_file: compose.yaml
+    present: true
+    enabled: false
+
+  - name: wallbox-monitor
+    repo: git@github.com:rtitz/wallbox-monitor.git
+    branch: main
+    mode: rootless
+    compose_file: compose.yaml
+    present: true
+    enabled: false
+
+  - name: go-notify
+    repo: git@github.com:rtitz/go-notify.git
+    branch: main
+    mode: rootless
+    compose_file: compose.yaml
+    present: true
+    enabled: true
+
+  - name: go-r53-dyndns
+    repo: git@github.com:rtitz/go-r53-dyndns.git
+    branch: main
+    mode: rootless
+    compose_file: compose.yaml
+    present: true
+    enabled: false

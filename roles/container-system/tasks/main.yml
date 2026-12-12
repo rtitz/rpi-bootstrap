@@ -5,5 +5,5 @@
 - name: Container-Engine
   ansible.builtin.include_tasks: container_engine.yml
 
-- name: Container-System-Apps
-  ansible.builtin.include_tasks: system_apps.yml
+#- name: Container-System-Apps
+#  ansible.builtin.include_tasks: system_apps.yml

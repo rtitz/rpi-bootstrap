@@ -1,0 +1,143 @@
+#!/bin/bash
+set -euo pipefail
+
+CONFIG_FILE="/etc/podman-gitops.yml"
+BASE_DIR="{{ podman_gitops_base_dir }}"
+ROOTLESS_USER="{{ container_user }}"
+
+USER_UID=$(id -u "$ROOTLESS_USER")
+USER_HOME=$(getent passwd "$ROOTLESS_USER" | cut -d: -f6)
+
+ROOTLESS_CMD=(
+    sudo -u "$ROOTLESS_USER"
+    env
+    HOME="$USER_HOME"
+    XDG_RUNTIME_DIR="/run/user/$USER_UID"
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_UID/bus"
+)
+
+HAS_ROOTFUL=false
+
+mkdir -p "$BASE_DIR"
+
+# Parse YAML into tab-separated fields safely
+while IFS=$'\t' read -r name repo branch mode compose_file present enabled; do
+    [[ -z "$name" ]] && continue
+
+    REPO_DIR="$BASE_DIR/$name"
+
+    if [[ "$mode" == "rootless" ]]; then
+        RUN_CMD=("${ROOTLESS_CMD[@]}")
+    elif [[ "$mode" == "rootful" ]]; then
+        RUN_CMD=()
+        HAS_ROOTFUL=true
+    else
+        echo "[$name] Invalid mode '$mode'. Must be 'rootless' or 'rootful'."
+        continue
+    fi
+
+    cd /tmp
+
+    # Handle present=false: tear down containers and remove repo directory
+    if [[ "$present" != "true" ]]; then
+        if [[ -d "$REPO_DIR" ]]; then
+            echo "[$name] Stack marked present=false. Stopping containers and removing directory..."
+            if [[ -f "$REPO_DIR/$compose_file" ]]; then
+                cd "$REPO_DIR"
+                "${RUN_CMD[@]}" podman-compose -p "$name" -f "$compose_file" down --remove-orphans || true
+                cd /tmp
+            fi
+            rm -rf "$REPO_DIR"
+        fi
+        continue
+    fi
+
+    # 1. Clone if it doesn't exist
+    if [[ ! -d "$REPO_DIR/.git" ]]; then
+        echo "[$name] Cloning $repo ($branch)..."
+        mkdir -p "$REPO_DIR"
+        if [[ "$mode" == "rootless" ]]; then
+            chown -R "$ROOTLESS_USER:$ROOTLESS_USER" "$REPO_DIR"
+        else
+            chown -R root:root "$REPO_DIR"
+        fi
+        "${RUN_CMD[@]}" git clone -b "$branch" "$repo" "$REPO_DIR"
+        GIT_UPDATED=true
+    else
+        # Ensure directory ownership matches the configured mode (handles rootless <-> rootful switches)
+        if [[ "$mode" == "rootless" ]]; then
+            chown -R "$ROOTLESS_USER:$ROOTLESS_USER" "$REPO_DIR"
+        else
+            chown -R root:root "$REPO_DIR"
+        fi
+
+        # 2. Fetch and compare commit hashes
+        cd "$REPO_DIR"
+        "${RUN_CMD[@]}" git fetch origin "$branch" --quiet
+        LOCAL_HASH=$("${RUN_CMD[@]}" git rev-parse HEAD)
+        REMOTE_HASH=$("${RUN_CMD[@]}" git rev-parse "origin/$branch")
+
+        if [[ "$LOCAL_HASH" != "$REMOTE_HASH" ]]; then
+            echo "[$name] Git update detected ($LOCAL_HASH -> $REMOTE_HASH). Pulling..."
+            "${RUN_CMD[@]}" git reset --hard "origin/$branch"
+            GIT_UPDATED=true
+        else
+            GIT_UPDATED=false
+        fi
+    fi
+
+    cd "$REPO_DIR"
+
+    # Handle enabled=false: ensure stack is stopped without deleting data
+    if [[ "$enabled" != "true" ]]; then
+        echo "[$name] Stack marked enabled=false. Ensuring containers are stopped..."
+        "${RUN_CMD[@]}" podman-compose -p "$name" -f "$compose_file" down --remove-orphans || true
+        continue
+    fi
+
+    # 3. Pull any updated registry images (e.g., Home Assistant)
+    echo "[$name] Checking for updated container images..."
+    "${RUN_CMD[@]}" podman-compose -p "$name" -f "$compose_file" pull --quiet || true
+
+    # 4. Build (if git changed) and apply updates (recreates only if git or image changed)
+    if [[ "$GIT_UPDATED" == "true" ]]; then
+        echo "[$name] Deploying Git changes in $mode mode..."
+        "${RUN_CMD[@]}" podman-compose -p "$name" -f "$compose_file" up -d --build --remove-orphans
+    else
+        "${RUN_CMD[@]}" podman-compose -p "$name" -f "$compose_file" up -d --remove-orphans
+    fi
+
+done < <(python3 -c '
+import yaml, sys
+with open(sys.argv[1]) as f:
+    data = yaml.safe_load(f) or {}
+for s in data.get("stacks", []):
+    print("\t".join([
+        str(s.get("name", "")),
+        str(s.get("repo", "")),
+        str(s.get("branch", "main")),
+        str(s.get("mode", "rootless")),
+        str(s.get("compose_file", "compose.yml")),
+        str(s.get("present", True)).lower(),
+        str(s.get("enabled", True)).lower(),
+    ]))
+' "$CONFIG_FILE")
+
+# --- Image Prune Logic (Stored in /tmp) ---
+# Rootless user prune (every 24 hours / 1440 minutes)
+TRACK_FILE_ROOTLESS="/tmp/podman_prune_${USER_UID}_timestamp"
+if [[ ! -f "$TRACK_FILE_ROOTLESS" ]] || ! find "$TRACK_FILE_ROOTLESS" -mmin -1440 | grep -q .; then
+    echo "[$(date)] Running scheduled rootless ($ROOTLESS_USER) global image prune..."
+    "${ROOTLESS_CMD[@]}" podman image prune -a -f
+    touch "$TRACK_FILE_ROOTLESS"
+fi
+
+# Rootful prune (if any rootful stacks are defined)
+if [[ "$HAS_ROOTFUL" == "true" ]]; then
+    TRACK_FILE_ROOTFUL="/tmp/podman_prune_0_timestamp"
+    if [[ ! -f "$TRACK_FILE_ROOTFUL" ]] || ! find "$TRACK_FILE_ROOTFUL" -mmin -1440 | grep -q .; then
+        echo "[$(date)] Running scheduled rootful global image prune..."
+        podman image prune -a -f
+        touch "$TRACK_FILE_ROOTFUL"
+    fi
+fi

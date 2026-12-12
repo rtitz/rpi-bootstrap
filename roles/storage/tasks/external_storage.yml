@@ -200,3 +200,19 @@
   loop:
     - btrfs-maintenance-balance
     - btrfs-maintenance-scrub
+
+- name: Ensure rootful app-data directory exists on external storage
+  ansible.builtin.file:
+    path: "{{ storage_mount_path }}/app-data"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: enable_external_storage | bool
+
+- name: Symlink /root/app-data to external storage app-data
+  ansible.builtin.file:
+    src: "{{ storage_mount_path }}/app-data"
+    dest: /root/app-data
+    state: link
+  when: enable_external_storage | bool
