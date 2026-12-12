@@ -6,28 +6,29 @@
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
-    mode: '0755'
+    #mode: '0755'
     owner: root
     group: root
   become: true
   loop:
-    - /mnt/btrfs-root
+    - "{{ storage_root_mount_path }}"
     - "{{ storage_mount_path }}"
     - /var/log
     - /var/lib/containers
 
-- name: Temporarily mount Btrfs top-level root (subvolid=5) to manage subvolumes
+- name: Mount Btrfs top-level root (subvolid=5) to manage subvolumes
   ansible.posix.mount:
-    path: /mnt/btrfs-root
+    path: "{{ storage_root_mount_path }}"
     src: "LABEL={{ storage_label }}"
     fstype: btrfs
-    opts: defaults,noatime,subvolid=5
-    state: ephemeral
+    opts: "{{ btrfs_mount_options }},subvolid=5"
+    state: mounted
   become: true
+  changed_when: false 
 
 - name: Check existing top-level Btrfs subvolumes
   ansible.builtin.stat:
-    path: "/mnt/btrfs-root/{{ item }}"
+    path: "{{ storage_root_mount_path }}/{{ item }}"
   become: true
   register: btrfs_subvols
   loop:
@@ -37,7 +38,7 @@
 
 - name: Create missing top-level Btrfs subvolumes
   ansible.builtin.command:
-    cmd: "btrfs subvolume create /mnt/btrfs-root/{{ item.item }}"
+    cmd: "btrfs subvolume create {{ storage_root_mount_path }}/{{ item.item }}"
   become: true
   when: not item.stat.exists
   loop: "{{ btrfs_subvols.results }}"
@@ -46,29 +47,17 @@
 
 - name: Check if @logs subvolume is already populated
   ansible.builtin.find:
-    paths: /mnt/btrfs-root/@logs
+    paths: "{{ storage_root_mount_path }}/@logs"
   become: true
   register: existing_storage_logs
 
 - name: Sync initial SD card logs to @logs subvolume before first mount
   ansible.builtin.command:
-    cmd: "rsync -aHAX /var/log/ /mnt/btrfs-root/@logs/"
+    cmd: "rsync -aHAX /var/log/ {{ storage_root_mount_path }}/@logs/"
   become: true
   when:
     - ansible_facts['mounts'] | selectattr('mount', 'equalto', '/var/log') | list | length == 0
     - existing_storage_logs.matched == 0
-
-- name: Unmount temporary Btrfs top-level root
-  ansible.posix.mount:
-    path: /mnt/btrfs-root
-    state: unmounted
-  become: true
-
-- name: Remove temporary Btrfs top-level mount directory
-  ansible.builtin.file:
-    path: /mnt/btrfs-root
-    state: absent
-  become: true
 
 # ==============================================================================
 # SUBVOLUME MOUNT ENFORCEMENT (/etc/fstab)
@@ -78,21 +67,23 @@
     path: "{{ storage_mount_path }}"
     src: "LABEL={{ storage_label }}"
     fstype: btrfs
-    opts: defaults,noatime,commit=30,compress=zstd:1,autodefrag,subvol=@storage,nofail
+    opts: "{{ btrfs_mount_options }},subvol=@storage"
     state: mounted
   become: true
+  changed_when: false
 
 - name: Configure @logs and @containers subvolume mounts in /etc/fstab
   ansible.posix.mount:
     path: "{{ item.path }}"
     src: "LABEL={{ storage_label }}"
     fstype: btrfs
-    opts: "defaults,noatime,commit=30,compress=zstd:1,subvol={{ item.subvol }},nofail"
+    opts: "{{ btrfs_mount_options }},subvol={{ item.subvol }}"
     state: mounted
   become: true
   loop:
     - { path: "/var/log", subvol: "@logs" }
     - { path: "/var/lib/containers", subvol: "@containers" }
+  changed_when: false 
 
 - name: Generate persistent data directories inside @storage
   ansible.builtin.file:
@@ -143,14 +134,14 @@
       content: |
         #!/bin/bash
         # Filtered balance: Reclaims data/metadata chunks that are less than 50% utilized
-        echo "Starting filtered space reclamation on {{ storage_mount_path }}..."
-        /usr/bin/btrfs balance start -musage=50 -dusage=50 {{ storage_mount_path }}
+        echo "Starting filtered space reclamation on {{ storage_root_mount_path }}..."
+        /usr/bin/btrfs balance start -musage=50 -dusage=50 {{ storage_root_mount_path }}
     - name: btrfs-maintenance-scrub.sh
       content: |
         #!/bin/bash
         # Foreground scrub: Validates all SHA256/CRC32 data block checksums
-        echo "Starting data block cryptographic verification on {{ storage_mount_path }}..."
-        /usr/bin/btrfs scrub start -B {{ storage_mount_path }}
+        echo "Starting data block cryptographic verification on {{ storage_root_mount_path }}..."
+        /usr/bin/btrfs scrub start -B {{ storage_root_mount_path }}
 
 - name: Deploy Btrfs maintenance systemd service definitions
   ansible.builtin.copy:
@@ -161,8 +152,8 @@
     content: |
       [Unit]
       Description=Btrfs Maintenance Tool ({{ item }})
-      After={{ storage_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
-      Requires={{ storage_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
+      After={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
+      Requires={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
 
       [Service]
       Type=oneshot
@@ -183,7 +174,7 @@
     content: |
       [Unit]
       Description=Trigger Schedule for {{ item.name }}
-      After={{ storage_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
+      After={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
 
       [Timer]
       OnCalendar={{ item.schedule }} {{ timezone }}

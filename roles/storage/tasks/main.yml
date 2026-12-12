@@ -15,8 +15,8 @@
     insertafter: '^\[Journal\]'
     block: |
       Storage=persistent
-      SystemMaxUse={{ '5G' if (enable_container | default(false)) else '150M' }}
-      SystemMaxFileSize={{ '500M' if (enable_container | default(false)) else '50M' }}
+      SystemMaxUse={{ '5G' if (enable_external_storage | default(false)) else '150M' }}
+      SystemMaxFileSize={{ '500M' if (enable_external_storage | default(false)) else '50M' }}
   notify: Restart Journald
 
 # Global swap mitigations
@@ -60,3 +60,6 @@
     state: started
     enabled: true
     daemon_reload: true
+
+- name: External-Storage
+  ansible.builtin.include_tasks: external_storage.yml

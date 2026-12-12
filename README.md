@@ -201,7 +201,7 @@ The `firewall` role enables UFW and allows only SSH traffic when `enable_ufw_fir
 
 ### Storage configuration
 
-External container/system storage is enabled by default with `enable_container: true`. The role expects a separate, already-partitioned ext4 filesystem labeled `data`; it mounts that filesystem at `/mnt/storage`. The role does not partition or format disks. Prepare the volume on a Linux system before running Ansible, or change `storage_label` and `storage_mount_path` in `group_vars/all.yml` to match your setup.
+External container/system storage is enabled by default with `enable_external_storage: true`. The role expects a separate, already-partitioned ext4 filesystem labeled `data`; it mounts that filesystem at `/mnt/storage`. The role does not partition or format disks. Prepare the volume on a Linux system before running Ansible, or change `storage_label` and `storage_mount_path` in `group_vars/all.yml` to match your setup.
 
 The following is an example for a **dedicated, empty disk**. Identify the correct device first; replace `/dev/sdX` and `/dev/sdX1` with the actual disk and partition paths for your hardware. The commands that create a partition table and filesystem erase existing data on the selected device:
 
@@ -232,7 +232,7 @@ When external storage is enabled, the role creates `system-logs`, `system-tmp`, 
 | `/mnt/storage/container-root` | `/var/lib/containers` |
 | `/mnt/storage/container-user-storage` | `/home/container/.local/share/containers/storage` (symlink) |
 
-`/tmp` is configured as a 1G tmpfs. Journald uses persistent storage, with limits of 5G total and 500M per file when external storage is enabled. If `enable_container` is set to `false`, the role instead configures 512M tmpfs mounts for `/var/log` and `/var/tmp`, and reduces journald limits to 150M total and 50M per file. The `/tmp` tmpfs remains enabled.
+`/tmp` is configured as a 1G tmpfs. Journald uses persistent storage, with limits of 5G total and 500M per file when external storage is enabled. If `enable_external_storage` is set to `false`, the role instead configures 512M tmpfs mounts for `/var/log` and `/var/tmp`, and reduces journald limits to 150M total and 50M per file. The `/tmp` tmpfs remains enabled.
 
 The storage role writes `/etc/fstab` from the current system's discovered root and boot devices. The template assumes an ext4 root filesystem mounted at `/` and a vfat boot filesystem at `/boot/firmware`; review this before applying it to a different OS or filesystem layout. The role also disables active swap and attempts to stop/disable `dphys-swapfile` on Raspberry Pi OS.
 
@@ -242,7 +242,7 @@ The storage role installs Podman, `podman-compose`, `podman-docker` (a `docker` 
 
 With external storage enabled, Ansible creates a dedicated system account named `container` by default, assigns subordinate UID/GID ranges beginning at `100000` with a size of `65536`, and enables systemd lingering so its user services can run without an active login session. The account's rootless container storage is linked to `/mnt/storage/container-user-storage`; system container data is stored through the `/var/lib/containers` bind mount.
 
-This configures the runtime and storage locations only. It does not create or start any container workloads or compose projects. The relevant settings are in `group_vars/all.yml`: `enable_container_storage`, `storage_label`, `storage_mount_path`, `container_user`, and `container_user_home`.
+This configures the runtime and storage locations only. It does not create or start any container workloads or compose projects. The relevant settings are in `group_vars/all.yml`: `enable_external_storage`, `storage_label`, `storage_mount_path`, `container_user`, and `container_user_home`.
 
 ### Ansible prerequisites
 

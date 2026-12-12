@@ -32,8 +32,8 @@
     marker: "# {mark} ANSIBLE INFRASTRUCTURE HARDWARE ISOLATION BLOCK"
     insertafter: EOF
     block: |
-      dtoverlay=disable-wifi
-      dtoverlay=disable-bt
+      {{ 'dtoverlay=disable-wifi' if rpi_disable_wifi | default(false) else '#dtoverlay=disable-wifi' }}
+      {{ 'dtoverlay=disable-bt' if rpi_disable_bt | default(false) else '#dtoverlay=disable-bt' }}
       dtparam=spi=off
       dtparam=i2c_arm=off
       
@@ -160,6 +160,7 @@
       - tree
       - btrfs-progs
       - lvm2
+      - cryptsetup
     state: present
 
 - name: Deploy global shell aliases profile script

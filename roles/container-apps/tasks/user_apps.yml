@@ -8,7 +8,7 @@
   loop: "{{ monitored_containers }}"
   when: not (item.enabled | default(true)) or not (item.present | default(true))
   failed_when: false # Safe fallback if the systemd file was already deleted manually
-  changed_when: true
+  changed_when: false # systemctl is self-validating and handles state skipping silently under the hood
 
 # 2. Deploy systemd unit files only for containers that are present
 - name: Deploy application Systemd service definitions
@@ -49,8 +49,7 @@
   when:
     - item.present | default(true)
     - item.enabled | default(true)
-  changed_when: true
-
+  changed_when: false # systemctl is self-validating and handles state skipping silently under the hood
 
 #- name: Register and enable all container services on boot via the user systemd bus
 #  ansible.builtin.command:

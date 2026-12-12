@@ -2,15 +2,20 @@
 # Timezone
 timezone: "UTC" # Europe/Berlin
 
+# Raspberry Pi hardware isolation flags
+rpi_disable_wifi: false # Disables the onboard WiFi radio and associated kernel drivers (dtoverlay=disable-wifi)
+rpi_disable_bt: false # Disables the onboard Bluetooth radio and associated kernel drivers (dtoverlay=disable-bt)
+
 # Toggle feature flags
 enable_ufw_firewall: false
 
 # Container storage feature flag
-enable_container: true
-
-# Configurable hardware targets (for containers)
+enable_external_storage: true
+# Configurable hardware targets
 storage_label: "data"
+storage_root_mount_path: "/mnt/btrfs_root"
 storage_mount_path: "/mnt/storage"
+btrfs_mount_options: "defaults,noatime,commit=30,compress=zstd:1,autodefrag,nofail,x-systemd.device-timeout=30s" # Works also with BTRFS-RAID.
 
 # Btrfs maintenance schedules (Systemd format)
 btrfs_balance_schedule: "Sun *-*-* 03:00:00" # Filtered chunk space optimization (Runs weekly on Sundays at 03:00 AM)

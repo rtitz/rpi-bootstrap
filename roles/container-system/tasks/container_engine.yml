@@ -26,7 +26,6 @@
       graphroot = "/var/lib/containers/storage"
       
       [storage.options]
-      # Native kernel overlayfs works on Btrfs without fuse-overlayfs on modern kernels
       mountopt = "nodev,metacopy=on"
     dest: /etc/containers/storage.conf
     owner: root
