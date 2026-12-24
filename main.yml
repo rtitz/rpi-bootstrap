@@ -22,7 +22,6 @@
         - firewall
         - container-system
         - gitops
-        #- container-apps # REPLACED BY gitops
       loop_control:
         loop_var: role_item
 

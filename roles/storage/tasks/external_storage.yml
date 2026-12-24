@@ -1,22 +1,21 @@
 ---
 # ==============================================================================
-# STORAGE PROVISIONING (BTRFS TOP-LEVEL SUBVOLUME ARCHITECTURE)
+# STORAGE PROVISIONING (SIMPLIFIED 3-SUBVOLUME ARCHITECTURE)
 # ==============================================================================
-- name: Establish target mounting nodes for the storage pool and subvolumes
+- name: Establish target mount directories
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
-    #mode: '0755'
+    mode: '0755'
     owner: root
     group: root
   become: true
   loop:
     - "{{ storage_root_mount_path }}"
     - "{{ storage_mount_path }}"
-    - /var/log
     - /var/lib/containers
 
-- name: Mount Btrfs top-level root (subvolid=5) to manage subvolumes
+- name: Mount Btrfs top-level root (subvolid=5) for subvolume management and snapshots
   ansible.posix.mount:
     path: "{{ storage_root_mount_path }}"
     src: "LABEL={{ storage_label }}"
@@ -24,19 +23,19 @@
     opts: "{{ btrfs_mount_options }},subvolid=5"
     state: mounted
   become: true
-  changed_when: false 
+  changed_when: false
 
-- name: Check existing top-level Btrfs subvolumes
+- name: Check existing Btrfs subvolumes
   ansible.builtin.stat:
     path: "{{ storage_root_mount_path }}/{{ item }}"
   become: true
   register: btrfs_subvols
   loop:
     - "@storage"
-    - "@logs"
     - "@containers"
+    - "@backup"
 
-- name: Create missing top-level Btrfs subvolumes
+- name: Create missing Btrfs subvolumes
   ansible.builtin.command:
     cmd: "btrfs subvolume create {{ storage_root_mount_path }}/{{ item.item }}"
   become: true
@@ -45,24 +44,7 @@
   loop_control:
     label: "{{ item.item }}"
 
-- name: Check if @logs subvolume is already populated
-  ansible.builtin.find:
-    paths: "{{ storage_root_mount_path }}/@logs"
-  become: true
-  register: existing_storage_logs
-
-- name: Sync initial SD card logs to @logs subvolume before first mount
-  ansible.builtin.command:
-    cmd: "rsync -aHAX /var/log/ {{ storage_root_mount_path }}/@logs/"
-  become: true
-  when:
-    - ansible_facts['mounts'] | selectattr('mount', 'equalto', '/var/log') | list | length == 0
-    - existing_storage_logs.matched == 0
-
-# ==============================================================================
-# SUBVOLUME MOUNT ENFORCEMENT (/etc/fstab)
-# ==============================================================================
-- name: Configure primary @storage subvolume mount in /etc/fstab
+- name: Mount @storage subvolume via /etc/fstab
   ansible.posix.mount:
     path: "{{ storage_mount_path }}"
     src: "LABEL={{ storage_label }}"
@@ -72,7 +54,16 @@
   become: true
   changed_when: false
 
-- name: Configure @logs and @containers subvolume mounts in /etc/fstab
+- name: Ensure backup mount-point directory exists inside @storage
+  ansible.builtin.file:
+    path: "{{ backup_destination }}"
+    state: directory
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+
+- name: Mount @backup and @containers subvolumes via /etc/fstab
   ansible.posix.mount:
     path: "{{ item.path }}"
     src: "LABEL={{ storage_label }}"
@@ -81,138 +72,72 @@
     state: mounted
   become: true
   loop:
-    - { path: "/var/log", subvol: "@logs" }
+    - { path: "{{ backup_destination }}", subvol: "@backup" }
     - { path: "/var/lib/containers", subvol: "@containers" }
-  changed_when: false 
+  changed_when: false
 
-- name: Generate persistent data directories inside @storage
+- name: Create persistent app-data directory inside @storage
   ansible.builtin.file:
-    path: "{{ storage_mount_path }}/{{ item }}"
+    path: "{{ storage_mount_path }}/app-data"
     state: directory
     mode: '0755'
     owner: root
     group: root
   become: true
-  loop:
-    - backup
-    - home
 
-- name: Ensure correct file permission modes on active system runtime nodes
+- name: Ensure strict permissions on /var/lib/containers
   ansible.builtin.file:
-    path: "{{ item.path }}"
+    path: /var/lib/containers
     state: directory
-    mode: "{{ item.mode }}"
-    owner: root
-    group: "{{ item.group | default('root') }}"
-  become: true
-  loop:
-    - { path: "/var/log", mode: "0755", group: "root" }
-    - { path: "/var/lib/containers", mode: "0711" } # 0711 lets rootless graph drivers explore nested boundaries
-
-- name: Force systemd-journald to persist logs on the external storage partition
-  ansible.builtin.lineinfile:
-    path: /etc/systemd/journald.conf
-    regexp: '^#?Storage='
-    line: 'Storage=persistent'
-    state: present
-  become: true
-  notify: Restart Journald
-
-# ==============================================================================
-# AUTOMATED BTRFS PERFORMANCE AND INTEGRITY MAINTENANCE SYSTEM
-# ==============================================================================
-- name: Generate Btrfs maintenance worker engine scripts
-  ansible.builtin.copy:
-    dest: "/usr/local/bin/{{ item.name }}"
+    mode: '0700'
     owner: root
     group: root
-    mode: '0755'
-    content: "{{ item.content }}"
   become: true
-  loop:
-    - name: btrfs-maintenance-balance.sh
-      content: |
-        #!/bin/bash
-        # Filtered balance: Reclaims data/metadata chunks that are less than 50% utilized
-        echo "Starting filtered space reclamation on {{ storage_root_mount_path }}..."
-        /usr/bin/btrfs balance start -musage=50 -dusage=50 {{ storage_root_mount_path }}
-    - name: btrfs-maintenance-scrub.sh
-      content: |
-        #!/bin/bash
-        # Foreground scrub: Validates all SHA256/CRC32 data block checksums
-        echo "Starting data block cryptographic verification on {{ storage_root_mount_path }}..."
-        /usr/bin/btrfs scrub start -B {{ storage_root_mount_path }}
 
-- name: Deploy Btrfs maintenance systemd service definitions
+# ==============================================================================
+# MONTHLY BTRFS INTEGRITY SCRUB
+# ==============================================================================
+- name: Deploy Btrfs scrub systemd service
   ansible.builtin.copy:
-    dest: "/etc/systemd/system/{{ item }}.service"
+    dest: /etc/systemd/system/btrfs-scrub.service
     owner: root
     group: root
     mode: '0644'
     content: |
       [Unit]
-      Description=Btrfs Maintenance Tool ({{ item }})
-      After={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
-      Requires={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
+      Description=Btrfs Cryptographic Scrub on {{ storage_mount_path }}
+      After=mnt-storage.mount
+      Requires=mnt-storage.mount
 
       [Service]
       Type=oneshot
-      ExecStart=/usr/local/bin/{{ item }}.sh
+      ExecStart=/usr/bin/btrfs scrub start -B {{ storage_mount_path }}
       IOSchedulingClass=idle
       CPUSchedulingPolicy=idle
   become: true
-  loop:
-    - btrfs-maintenance-balance
-    - btrfs-maintenance-scrub
 
-- name: Deploy Btrfs maintenance scheduling timers
+- name: Deploy Btrfs scrub systemd timer
   ansible.builtin.copy:
-    dest: "/etc/systemd/system/{{ item.name }}.timer"
+    dest: /etc/systemd/system/btrfs-scrub.timer
     owner: root
     group: root
     mode: '0644'
     content: |
       [Unit]
-      Description=Trigger Schedule for {{ item.name }}
-      After={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
+      Description=Monthly Btrfs Scrub Timer
 
       [Timer]
-      OnCalendar={{ item.schedule }} {{ timezone }}
+      OnCalendar={{ btrfs_scrub_schedule }} {{ timezone }}
       Persistent=true
-      Unit={{ item.name }}.service
 
       [Install]
       WantedBy=timers.target
   become: true
-  loop:
-    - name: btrfs-maintenance-balance
-      schedule: "{{ btrfs_balance_schedule }}"
-    - name: btrfs-maintenance-scrub
-      schedule: "{{ btrfs_scrub_schedule }}"
 
-- name: Force systemd daemon-reload and active-enable the maintenance grid
+- name: Enable and start Btrfs scrub timer
   ansible.builtin.systemd_service:
-    name: "{{ item }}.timer"
+    name: btrfs-scrub.timer
     state: started
     enabled: true
     daemon_reload: true
   become: true
-  loop:
-    - btrfs-maintenance-balance
-    - btrfs-maintenance-scrub
-
-- name: Ensure rootful app-data directory exists on external storage
-  ansible.builtin.file:
-    path: "{{ storage_mount_path }}/app-data"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-  when: enable_external_storage | bool
-
-- name: Symlink /root/app-data to external storage app-data
-  ansible.builtin.file:
-    src: "{{ storage_mount_path }}/app-data"
-    dest: /root/app-data
-    state: link
-  when: enable_external_storage | bool

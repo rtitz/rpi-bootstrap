@@ -80,7 +80,7 @@
   notify: Reboot
 
 # ==============================================================================
-# BOOT PARTITION SAFETY HACKS (PREVENTS UBUNTU NO-SPACE EXTRACTION CRASHES)
+# BOOT PARTITION SAFETY HACKS (PREVENTS UBUNTU NO-SPACE EXTRACTION CRASHES) / UBUNTU ONLY
 # ==============================================================================
 
 - name: Create custom dracut optimization directory template (Ubuntu only)

@@ -1,3 +1,0 @@
----
-- name: Container-User-Apps
-  ansible.builtin.include_tasks: user_apps.yml

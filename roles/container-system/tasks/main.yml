@@ -1,9 +1,43 @@
 ---
-- name: Container-User
-  ansible.builtin.include_tasks: container_user.yml
-
 - name: Container-Engine
   ansible.builtin.include_tasks: container_engine.yml
 
-#- name: Container-System-Apps
-#  ansible.builtin.include_tasks: system_apps.yml
+- name: Ensure /root/.ssh directory exists for GitOps authentication
+  ansible.builtin.file:
+    path: /root/.ssh
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  become: true
+
+- name: Place the SSH private key for GitHub GitOps authentication
+  ansible.builtin.copy:
+    content: "{{ vault_container_ssh_key }}"
+    dest: /root/.ssh/id_ed25519
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  become: true
+
+- name: Configure SSH options for GitHub
+  ansible.builtin.copy:
+    content: |
+      Host github.com
+          IdentityFile ~/.ssh/id_ed25519
+          StrictHostKeyChecking accept-new
+    dest: /root/.ssh/config
+    owner: root
+    group: root
+    mode: '0600'
+  become: true
+
+- name: Ensure rootful Quadlet systemd directory exists
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
