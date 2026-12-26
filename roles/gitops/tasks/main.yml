@@ -30,8 +30,8 @@
   become: true
 
 - name: Deploy GitOps sync script
-  ansible.builtin.template:
-    src: podman-gitops-sync.sh.j2
+  ansible.builtin.copy:
+    src: podman-gitops-sync.sh
     dest: /usr/local/bin/podman-gitops-sync.sh
     owner: root
     group: root

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Define paths dynamically from Ansible variables
-STORAGE_PATH="{{ storage_mount_path }}"
-BACKUP_DIR="{{ backup_destination }}"
+# Read configuration from systemd Environment= or fall back to standard defaults
+STORAGE_PATH="${STORAGE_PATH:-/mnt/storage}"
+BACKUP_DIR="${BACKUP_DIR:-${STORAGE_PATH}/backup}"
+KEEP_COUNT="${KEEP_COUNT:-10}"
+KEEP_COUNT_BTRFS_SNAPSHOTS="${KEEP_COUNT_BTRFS_SNAPSHOTS:-21}"
+CONTAINERS_TO_STOP="${CONTAINERS_TO_STOP:-}"
+
 SNAPSHOT_DIR="${BACKUP_DIR}/snapshots"
 MIRROR_DIR="${BACKUP_DIR}/latest_mirror"
-
-KEEP_COUNT="{{ backup_keep_count | default(10) }}"
-KEEP_COUNT_BTRFS_SNAPSHOTS="{{ backup_keep_count_btrfs_snapshots | default(21) }}"
 TIMESTAMP=$(/usr/bin/date +%Y%m%d-%H%M%S)
 FINAL_FILENAME="${TIMESTAMP}_storage.tar.gz"
-CONTAINERS_TO_STOP="{{ backup_containers_to_stop_before_backup | default('') }}"
 
 # Ensure target directories exist inside @backup
 echo "Ensuring backup, snapshot, and mirror directories exist..."
@@ -49,7 +49,6 @@ echo "Btrfs snapshot storage-${TIMESTAMP} completed successfully."
 # ==============================================================================
 # STEP 2: LIVE DIRECTORY MIRROR (rsync) & COMPRESSED ARCHIVE (tar.gz)
 # ==============================================================================
-# Build list of existing top-level folders inside the snapshot (app-data, gitops, etc.)
 TARGETS=()
 [ -d "${SNAPSHOT_DIR}/storage-${TIMESTAMP}/app-data" ] && TARGETS+=("app-data")
 [ -d "${SNAPSHOT_DIR}/storage-${TIMESTAMP}/gitops" ] && TARGETS+=("gitops")

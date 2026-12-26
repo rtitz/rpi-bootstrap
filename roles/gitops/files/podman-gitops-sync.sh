@@ -2,7 +2,7 @@
 set -euo pipefail
 
 CONFIG_FILE="/etc/podman-gitops.yml"
-BASE_DIR="{{ podman_gitops_base_dir }}"
+BASE_DIR="${BASE_DIR:-/mnt/storage/gitops}"
 QUADLET_BASE="/etc/containers/systemd"
 
 mkdir -p "$BASE_DIR" "$QUADLET_BASE"
@@ -50,6 +50,7 @@ while IFS=$'\t' read -r name repo branch present enabled; do
         git clone -b "$branch" "$repo" "$REPO_DIR"
         GIT_UPDATED=true
     else
+        chown -R root:root "$REPO_DIR"
         cd "$REPO_DIR"
         git fetch origin "$branch" --quiet
         LOCAL_HASH=$(git rev-parse HEAD)
@@ -71,12 +72,14 @@ while IFS=$'\t' read -r name repo branch present enabled; do
         continue
     fi
 
-    # 4. Build local image if repo contains a Containerfile/Dockerfile and Git changed
-    if [[ "$GIT_UPDATED" == "true" ]]; then
-        if [[ -f "$REPO_DIR/Containerfile" ]]; then
+    # 4. Build local image if repo contains a Containerfile/Dockerfile and (Git changed OR image is missing)
+    if [[ -f "$REPO_DIR/Containerfile" ]]; then
+        if [[ "$GIT_UPDATED" == "true" ]] || ! podman image exists "localhost/$name:latest"; then
             echo "[$name] Building local image from Containerfile..."
             podman build -t "localhost/$name:latest" -f "$REPO_DIR/Containerfile" "$REPO_DIR"
-        elif [[ -f "$REPO_DIR/Dockerfile" ]]; then
+        fi
+    elif [[ -f "$REPO_DIR/Dockerfile" ]]; then
+        if [[ "$GIT_UPDATED" == "true" ]] || ! podman image exists "localhost/$name:latest"; then
             echo "[$name] Building local image from Dockerfile..."
             podman build -t "localhost/$name:latest" -f "$REPO_DIR/Dockerfile" "$REPO_DIR"
         fi
@@ -102,7 +105,6 @@ while IFS=$'\t' read -r name repo branch present enabled; do
     # Check if Quadlet definitions changed on disk
     FILES_CHANGED=false
     if ! diff -qr "$TARGET_QUADLET_DIR" <(printf '%s\n' "${QUADLET_FILES[@]}") >/dev/null 2>&1; then
-        # Clean target dir and copy fresh Quadlet files
         rm -f "$TARGET_QUADLET_DIR"/*
         cp "${QUADLET_FILES[@]}" "$TARGET_QUADLET_DIR/"
         FILES_CHANGED=true
@@ -112,6 +114,14 @@ while IFS=$'\t' read -r name repo branch present enabled; do
     if [[ "$FILES_CHANGED" == "true" || "$GIT_UPDATED" == "true" ]]; then
         systemctl daemon-reload
     fi
+
+    # Ensure host bind-mount directories defined in Volume= exist before starting
+    for unit in "$TARGET_QUADLET_DIR"/*.container; do
+        [[ -e "$unit" ]] || continue
+        (grep -E '^Volume=/' "$unit" || true) | cut -d'=' -f2- | cut -d':' -f1 | while read -r host_path; do
+            [[ -n "$host_path" ]] && mkdir -p "$host_path"
+        done
+    done
 
     # 6. Start or restart generated services
     for unit in "$TARGET_QUADLET_DIR"/*.container "$TARGET_QUADLET_DIR"/*.pod "$TARGET_QUADLET_DIR"/*.kube; do

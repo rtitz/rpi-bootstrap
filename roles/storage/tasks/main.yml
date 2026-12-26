@@ -39,8 +39,8 @@
 
 # BACKUP
 - name: Deploy the backup execution script
-  ansible.builtin.template:
-    src: container-backup.sh.j2
+  ansible.builtin.copy:
+    src: container-backup.sh
     dest: /usr/local/bin/container-backup.sh
     owner: root
     group: root

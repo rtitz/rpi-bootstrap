@@ -140,7 +140,7 @@ sync
 The script detects the active boot mount, writes `user-data` and the matching network config to the correct partition, and then ejects the full removable disk rather than only the partition. If the volume is not mounted or the script exits early, eject the card manually with the device path instead:
 
 ```bash
-diskutil eject /dev/diskN
+diskutil eject /dev/diskN # Only if previous script did not say "Disk xxx ejected"
 ```
 
 Replace `N` with the actual SD card or SSD disk number, such as `disk4` or `disk6`.
