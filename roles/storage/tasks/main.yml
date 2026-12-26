@@ -8,15 +8,15 @@
     mode: '0644'
   changed_when: false
 
-# Dynamic journaling constraint adjustments based on active hardware layout
+# Cap journald size to fit safely inside the 256M /var/log tmpfs
 - name: Configure systemd-journald thresholds
   ansible.builtin.blockinfile:
     path: /etc/systemd/journald.conf
     insertafter: '^\[Journal\]'
     block: |
       Storage=persistent
-      SystemMaxUse={{ '5G' if (enable_external_storage | default(false)) else '150M' }}
-      SystemMaxFileSize={{ '500M' if (enable_external_storage | default(false)) else '50M' }}
+      SystemMaxUse=150M
+      SystemMaxFileSize=50M
   notify: Restart Journald
 
 # Global swap mitigations
@@ -29,30 +29,43 @@
   ansible.builtin.systemd:
     name: dphys-swapfile
     state: stopped
-    enabled: no
+    enabled: false
   failed_when: false
   when: ansible_facts['os_family'] == "Debian" and ('raspberrypi' in ansible_facts['kernel'] or 'rpi' in ansible_facts['kernel'])
 
+- name: External-Storage
+  ansible.builtin.include_tasks: external_storage.yml
+  when: enable_external_storage | default(false) | bool
+
 # BACKUP
 - name: Deploy the backup execution script
-  ansible.builtin.template:
-    src: container-backup.sh.j2
+  ansible.builtin.copy:
+    src: container-backup.sh
     dest: /usr/local/bin/container-backup.sh
+    owner: root
+    group: root
     mode: '0755'
+  when: enable_external_storage | default(false) | bool
 
 - name: Deploy systemd backup service from template
   ansible.builtin.template:
     src: container-backup.service.j2
     dest: /etc/systemd/system/container-backup.service
+    owner: root
+    group: root
     mode: '0644'
   notify: Restart backup timer
+  when: enable_external_storage | default(false) | bool
 
 - name: Deploy systemd backup timer from template
   ansible.builtin.template:
     src: container-backup.timer.j2
     dest: /etc/systemd/system/container-backup.timer
+    owner: root
+    group: root
     mode: '0644'
   notify: Restart backup timer
+  when: enable_external_storage | default(false) | bool
 
 - name: Enable and start container backup timer
   ansible.builtin.systemd_service:
@@ -60,6 +73,4 @@
     state: started
     enabled: true
     daemon_reload: true
-
-- name: External-Storage
-  ansible.builtin.include_tasks: external_storage.yml
+  when: enable_external_storage | default(false) | bool

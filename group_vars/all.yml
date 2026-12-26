@@ -3,8 +3,8 @@
 timezone: "UTC" # Europe/Berlin
 
 # Raspberry Pi hardware isolation flags
-rpi_disable_wifi: false # Disables the onboard WiFi radio and associated kernel drivers (dtoverlay=disable-wifi)
-rpi_disable_bt: false # Disables the onboard Bluetooth radio and associated kernel drivers (dtoverlay=disable-bt)
+rpi_disable_wifi: true # Disables the onboard WiFi radio and associated kernel drivers (dtoverlay=disable-wifi)
+rpi_disable_bt: true # Disables the onboard Bluetooth radio and associated kernel drivers (dtoverlay=disable-bt)
 
 # Toggle feature flags
 enable_ufw_firewall: false
@@ -18,7 +18,6 @@ storage_mount_path: "/mnt/storage"
 btrfs_mount_options: "defaults,noatime,commit=30,compress=zstd:1,autodefrag,nofail,x-systemd.device-timeout=30s" # Works also with BTRFS-RAID.
 
 # Btrfs maintenance schedules (Systemd format)
-btrfs_balance_schedule: "Sun *-*-* 03:00:00" # Filtered chunk space optimization (Runs weekly on Sundays at 03:00 AM)
 btrfs_scrub_schedule: "*-*-01 01:00:00"     # Cryptographic bit rot check block (Runs monthly on the 1st at 01:00 AM)
 
 # Backup configuration
@@ -28,52 +27,6 @@ backup_keep_count: 10
 backup_keep_count_btrfs_snapshots: 21
 backup_containers_to_stop_before_backup: "" # Space separated list of systemd service names to stop before backup and restart after backup
 
-# Target user configurations for rootless container runtimes (for containers)
-container_user: "container"  # {{ ansible_user }} defaults to your current SSH deployment user
-container_uid: 1001
-container_gid: 1001
-container_user_home: "{{ storage_mount_path }}/home/{{ container_user }}"
-container_ssh_key: "{{ vault_container_ssh_key }}" # PUBLIC KEY IS: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO/T9Cr9TnhGMGGVkf1RIjyN1RzAohLSIJJSGBS7VV+Q
-
-
 podman_gitops_base_dir: "{{ storage_mount_path }}/gitops"
 podman_gitops_interval: "5min"
 
-# REPLACED WITH GITOPS
-# Simplified container tracking registry
-#monitored_containers:
-#  - name: homeassistant
-#    repo_url: "git@github.com:rtitz/homeassistant-container.git"
-#    branch: main
-#    present: false
-#    enabled: false
-#
-#  - name: wallbox-controller
-#    repo_url: "git@github.com:rtitz/wallbox-controller.git"
-#    branch: main
-#    present: true
-#    enabled: true
-#
-#  - name: solar-monitor
-#    repo_url: "git@github.com:rtitz/solar-monitor.git"
-#    branch: main
-#    present: true
-#    enabled: false
-#
-#  - name: wallbox-monitor
-#    repo_url: "git@github.com:rtitz/wallbox-monitor.git"
-#    branch: main
-#    present: true
-#    enabled: false
-#
-#  - name: go-nofity
-#    repo_url: "git@github.com:rtitz/go-notify.git"
-#    branch: main
-#    present: true
-#    enabled: true
-#
-#  - name: go-r53-dyndns
-#    repo_url: "git@github.com:rtitz/go-r53-dyndns.git"
-#    branch: main
-#    present: true
-#    enabled: false

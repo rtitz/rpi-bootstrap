@@ -1,6 +1,6 @@
 # Raspberry Pi bootstrap example with cloud-init and Ansible
 
-This repository is an example Raspberry Pi bootstrap project for automating first boot and hardening with cloud-init and Ansible.
+This repository is an example Raspberry Pi bootstrap project for automating first boot, system hardening, Btrfs external storage, and rootful Podman Quadlet deployments via GitOps.
 
 It is intended for Raspberry Pi 4 and Raspberry Pi 5 systems running Ubuntu 26.04 or Raspberry Pi OS Trixie in a local wired lab network:
 
@@ -17,11 +17,12 @@ The project does the following:
 - creates a dedicated `automation` user with passwordless sudo
 - enables SSH and loads an SSH key
 - disables Wi-Fi and Bluetooth by default
-- applies a few Raspberry Pi tuning changes for boot/config stability
+- applies Raspberry Pi tuning changes for boot/config stability
 - installs common utilities and applies a hardened SSH configuration
 - optionally enables UFW (disabled by default)
-- configures Podman and, by default, an external storage volume for system and container data
-- runs the same provisioning flow across a small Ansible inventory
+- configures RAM disks (`tmpfs`) and a 3-subvolume Btrfs external SSD layout (`@storage`, `@containers`, `@backup`) with automated scrubs and daily snapshots
+- installs rootful Podman with Quadlet support and automated registry image updates
+- runs a systemd-driven GitOps sync loop that deploys `.container` Quadlet units directly into `/etc/containers/systemd/`
 
 ---
 
@@ -50,15 +51,32 @@ The project does the following:
     │   │   └── main.yml
     │   └── templates/
     │       └── custom_aliases.sh.j2
+    ├── container-system/
+    │   └── tasks/
+    │       ├── container_engine.yml
+    │       └── main.yml
     ├── firewall/
-        └── tasks/
-            └── main.yml
+    │   └── tasks/
+    │       └── main.yml
+    ├── gitops/
+    │   ├── files/
+    │   │   └── podman-gitops.yml
+    │   ├── handlers/
+    │   │   └── main.yml
+    │   ├── tasks/
+    │   │   └── main.yml
+    │   └── templates/
+    │       ├── podman-gitops-sync.sh.j2
+    │       ├── podman-gitops.service.j2
+    │       └── podman-gitops.timer.j2
     └── storage/
         ├── tasks/
-        │   ├── container_storage.yml
-        │   ├── install_containers.yml
+        │   ├── external_storage.yml
         │   └── main.yml
         └── templates/
+            ├── container-backup.service.j2
+            ├── container-backup.sh.j2
+            ├── container-backup.timer.j2
             └── fstab.j2
 ```
 
@@ -75,10 +93,10 @@ The current bootstrap config does these things:
 - sets the hostname to a value based on the Pi serial number
 - creates the `automation` user with an SSH key
 - enables SSH in the boot partition
-- runs a few setup commands at first boot
+- runs initial setup commands at first boot
 - installs a minimal set of packages
 
-The actual boot-time script is:
+The boot-time script is:
 
 ```bash
 cd cloud-init/
@@ -122,7 +140,7 @@ sync
 The script detects the active boot mount, writes `user-data` and the matching network config to the correct partition, and then ejects the full removable disk rather than only the partition. If the volume is not mounted or the script exits early, eject the card manually with the device path instead:
 
 ```bash
-diskutil eject /dev/diskN
+diskutil eject /dev/diskN # Only if previous script did not say "Disk xxx ejected"
 ```
 
 Replace `N` with the actual SD card or SSD disk number, such as `disk4` or `disk6`.
@@ -137,7 +155,6 @@ cd cloud-init/
 ```
 
 This is a good alternative, but the direct `dd` workflow is the first-class method described here.
-
 ---
 
 ## Booting the Pi
@@ -178,90 +195,72 @@ ansible_ssh_private_key_file=~/.ssh/id_ed25519
 
 ## Running the Ansible playbook
 
-The project expects a working Ansible connection to the Pi nodes and a valid SSH key. The playbook is started with:
+The project expects a working Ansible connection to the Pi nodes and a valid SSH key. Start the playbook with:
 
 ```bash
 ansible-playbook -i inventory main.yml --ask-vault-pass
 ```
 
-This playbook includes the roles:
+This playbook executes the following roles in order:
 
-- `storage`
-- `common`
-- `firewall`
-
-The roles run in that order. The `storage` role installs the container runtime and configures storage (details below). The `common` role performs system-level hardening and package setup, including:
-
-- firmware and boot configuration adjustments
-- SSH configuration hardening
-- package installation
-- custom shell aliases
-
-The `firewall` role enables UFW and allows only SSH traffic when `enable_ufw_firewall` is set to `true`. It is `false` by default.
+1. `common` — applies firmware/boot tuning, SSH hardening, common packages, and shell aliases.
+2. `storage` — configures RAM disks (`tmpfs`), mounts the external Btrfs subvolumes, enables monthly Btrfs scrubs, and sets up daily snapshot backups.
+3. `firewall` — optionally enables UFW and restricts inbound traffic to SSH when `enable_ufw_firewall: true` (disabled by default).
+4. `container-system` — installs rootful Podman, configures SSD-backed temporary extraction (`TMPDIR`), sets up `/root/.ssh` for GitHub access, creates `/etc/containers/systemd`, and enables `podman-auto-update.timer`.
+5. `gitops` — deploys `/etc/podman-gitops.yml` and runs a systemd timer (`podman-gitops.timer`) to sync repositories and deploy Quadlet units.
 
 ### Storage configuration
 
-External container/system storage is enabled by default with `enable_external_storage: true`. The role expects a separate, already-partitioned ext4 filesystem labeled `data`; it mounts that filesystem at `/mnt/storage`. The role does not partition or format disks. Prepare the volume on a Linux system before running Ansible, or change `storage_label` and `storage_mount_path` in `group_vars/all.yml` to match your setup.
+External storage is enabled by default with `enable_external_storage: true`. The role expects a separate, already-formatted Btrfs filesystem labeled `data`. It does not partition or format disks. Prepare the volume on a Linux system before running Ansible, or adjust `storage_label` and `storage_mount_path` in `group_vars/all.yml`.
 
-The following is an example for a **dedicated, empty disk**. Identify the correct device first; replace `/dev/sdX` and `/dev/sdX1` with the actual disk and partition paths for your hardware. The commands that create a partition table and filesystem erase existing data on the selected device:
+Example preparation for a **dedicated, empty disk** (replace `/dev/sdX` and `/dev/sdX1` with your actual device paths):
 
 ```bash
 sudo apt update && sudo apt -y install btrfs-progs
 lsblk -f
 DISK=/dev/sdX
 PARTITION=/dev/sdX1
-sudo parted "$DISK" --script mklabel gpt mkpart primary btrfs 1MiB 100%
-sudo mkfs.btrfs -f -M -L data "$PARTITION"
-sudo mkdir /mnt/tmp
-sudo mount "$PARTITION" /mnt/tmp
-sudo btrfs subvolume create /mnt/tmp/@storage
-sudo btrfs subvolume create /mnt/tmp/@storage/.snapshots
-sudo umount /mnt/tmp
-sudo rm -rf /mnt/tmp
+sudo parted "\$DISK" --script mklabel gpt mkpart primary btrfs 1MiB 100%
+sudo mkfs.btrfs -f -L data "\$PARTITION"
 lsblk -f
 ```
 
-Do not run these commands against a disk containing data you need. Device names vary; for example, an SD-card partition may use a name such as `/dev/mmcblk0p1` rather than `/dev/sdX1`. Confirm the resulting label is `data` before provisioning.
+When external storage is enabled, Ansible creates three top-level Btrfs subvolumes (`@storage`, `@containers`, and `@backup`) on `LABEL=data` and mounts them alongside RAM-backed `tmpfs` directories to minimize SD card wear:
 
-When external storage is enabled, the role creates `system-logs`, `system-tmp`, `container-root`, and `backup` directories under `/mnt/storage`. It migrates existing `/var/log` contents when appropriate, then configures bind mounts for:
+| Mount Point | Source | Purpose |
+| --- | --- | --- |
+| `/mnt/btrfs_root` | `LABEL=data` (`subvolid=5`) | Top-level Btrfs pool for administrative tasks |
+| `/mnt/storage` | `LABEL=data` (`subvol=@storage`) | Persistent `app-data` and `gitops` repositories |
+| `/mnt/storage/backup` | `LABEL=data` (`subvol=@backup`) | Read-only Btrfs snapshots, `latest_mirror`, and `.tar.gz` archives |
+| `/var/lib/containers` | `LABEL=data` (`subvol=@containers`) | Rootful Podman images, overlay layers, and `/var/lib/containers/tmp` |
+| `/tmp` | `tmpfs` (`1G`) | Volatile general scratch space in RAM |
+| `/var/tmp` | `tmpfs` (`256M`) | Persistent-across-reboot temp path moved to RAM |
+| `/var/log` | `tmpfs` (`256M`) | System logs and `systemd-journald` (`150M` cap) in RAM |
 
-| Storage path | Host path / location |
-| --- | --- |
-| `/mnt/storage/system-logs` | `/var/log` |
-| `/mnt/storage/system-tmp` | `/var/tmp` |
-| `/mnt/storage/container-root` | `/var/lib/containers` |
-| `/mnt/storage/container-user-storage` | `/home/container/.local/share/containers/storage` (symlink) |
+The `storage` role also disables swap (`swapoff -a` and `dphys-swapfile`), schedules a monthly `btrfs-scrub.timer`, and runs a daily `container-backup.timer` that creates atomic read-only snapshots of `@storage` inside `/mnt/storage/backup/snapshots` alongside compressed `.tar.gz` archives.
 
-`/tmp` is configured as a 1G tmpfs. Journald uses persistent storage, with limits of 5G total and 500M per file when external storage is enabled. If `enable_external_storage` is set to `false`, the role instead configures 512M tmpfs mounts for `/var/log` and `/var/tmp`, and reduces journald limits to 150M total and 50M per file. The `/tmp` tmpfs remains enabled.
+### Rootful Podman Quadlets & GitOps
 
-The storage role writes `/etc/fstab` from the current system's discovered root and boot devices. The template assumes an ext4 root filesystem mounted at `/` and a vfat boot filesystem at `/boot/firmware`; review this before applying it to a different OS or filesystem layout. The role also disables active swap and attempts to stop/disable `dphys-swapfile` on Raspberry Pi OS.
+Instead of `podman-compose` or rootless user namespaces, workloads run as **rootful systemd Quadlets** managed natively through `/etc/containers/systemd/`:
 
-### Container runtime
-
-The storage role installs Podman, `podman-compose`, `podman-docker` (a `docker` command compatibility wrapper), `uidmap`, `rsync`, and `fuse-overlayfs`, whether or not external storage is enabled. It configures the Podman storage driver as `overlay` and uses `fuse-overlayfs` when it creates a new system storage configuration.
-
-With external storage enabled, Ansible creates a dedicated system account named `container` by default, assigns subordinate UID/GID ranges beginning at `100000` with a size of `65536`, and enables systemd lingering so its user services can run without an active login session. The account's rootless container storage is linked to `/mnt/storage/container-user-storage`; system container data is stored through the `/var/lib/containers` bind mount.
-
-This configures the runtime and storage locations only. It does not create or start any container workloads or compose projects. The relevant settings are in `group_vars/all.yml`: `enable_external_storage`, `storage_label`, `storage_mount_path`, `container_user`, and `container_user_home`.
+- `container-system` installs `podman`, `podman-docker`, and `rsync`, sets `TMPDIR=/var/lib/containers/tmp` in `/etc/containers/containers.conf` so large image pulls unpack on the SSD instead of RAM, and enables `podman-auto-update.timer` for containers with `AutoUpdate=registry`.
+- `gitops` clones and polls the repositories listed in `roles/gitops/files/podman-gitops.yml` every `5min` (configurable via `podman_gitops_interval`).
+- For each enabled stack, `podman-gitops-sync.sh` builds a local image (`localhost/<name>:latest`) if a `Containerfile`/`Dockerfile` changed, copies `.container` (and `.network`/`.volume`/`.pod`) files into `/etc/containers/systemd/<name>/`, runs `systemctl daemon-reload`, and starts or restarts the generated `<name>.service` unit.
 
 ### Ansible prerequisites
 
-`main.yml` references `group_vars/vault.yml`, but that file is not included in this repository. Provide the expected vault file before running the playbook, or adjust `main.yml` if your setup does not use it. The storage role also uses the `ansible.posix.mount` module; ensure the `ansible.posix` collection is installed on the Ansible controller.
+`main.yml` references `group_vars/vault.yml` (not committed to this repository) containing `vault_container_ssh_key` for private GitHub repository access. Create or encrypt `group_vars/vault.yml` with `ansible-vault` before running the playbook, and ensure the `ansible.posix` and `community.general` collections are installed on your Ansible controller:
 
----
-
-## Notes
-
-- The examples are intentionally tuned for a Raspberry Pi 4/5 lab using Ubuntu 26.04 or Raspberry Pi OS Trixie.
-- Interface names, static IPs, and SSH keys are examples and must be adjusted for your actual hardware and network.
-- If you plan to use a different hostname or network layout, adjust the cloud-init templates and the inventory before booting the hosts.
+```bash
+ansible-galaxy collection install ansible.posix community.general
+```
 
 ---
 
 ## Typical flow
 
-1. Prepare the OS image and boot partition.
-2. Copy the cloud-init bootstrap files with the provided script.
-3. Insert the card into the Pi and boot it.
-4. Verify SSH access as the `automation` user.
-5. Run the Ansible playbook to harden and configure the system.
+1. Format the external SSD as Btrfs with label `data`.
+2. Prepare the OS image and copy the cloud-init bootstrap files onto the boot partition.
+3. Insert the media into the Pi and power it on.
+4. Verify SSH access as the `automation` user (`ssh automation@192.168.1.11`).
+5. Run the Ansible playbook (`ansible-playbook -i inventory main.yml --ask-vault-pass`) to harden the OS, mount Btrfs subvolumes, and start the rootful Quadlet GitOps pipeline.

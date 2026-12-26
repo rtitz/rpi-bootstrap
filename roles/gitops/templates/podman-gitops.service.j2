@@ -1,7 +1,8 @@
 [Unit]
-Description=Podman GitOps Compose Sync
-After=network-online.target
+Description=Podman GitOps Quadlet Sync
+After=network-online.target {{ storage_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
 Wants=network-online.target
+Requires={{ storage_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
 
 [Service]
 Type=oneshot

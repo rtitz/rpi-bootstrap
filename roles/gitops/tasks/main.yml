@@ -1,18 +1,23 @@
 ---
-- name: Ensure git and podman-compose are installed
+- name: Ensure dependencies are installed
   ansible.builtin.apt:
     name:
       - git
-      - podman-compose
+      - python3-yaml # Needed for Ansible YAML parsing in some tasks (podman-gitops-sync.sh.j2)
     state: present
+  become: true
 
-- name: Ensure GitOps base directory exists
+- name: Ensure GitOps base and rootful Quadlet directories exist
   ansible.builtin.file:
-    path: "{{ podman_gitops_base_dir }}"
+    path: "{{ item }}"
     state: directory
     owner: root
     group: root
     mode: "0755"
+  loop:
+    - "{{ podman_gitops_base_dir }}"
+    - /etc/containers/systemd
+  become: true
 
 - name: Deploy GitOps stack configuration
   ansible.builtin.copy:
@@ -22,14 +27,16 @@
     group: root
     mode: "0644"
   notify: Trigger podman-gitops sync
+  become: true
 
 - name: Deploy GitOps sync script
-  ansible.builtin.template:
-    src: podman-gitops-sync.sh.j2
+  ansible.builtin.copy:
+    src: podman-gitops-sync.sh
     dest: /usr/local/bin/podman-gitops-sync.sh
     owner: root
     group: root
     mode: "0755"
+  become: true
 
 - name: Deploy systemd service and timer
   ansible.builtin.template:
@@ -42,10 +49,12 @@
     - { src: podman-gitops.service.j2, dest: podman-gitops.service }
     - { src: podman-gitops.timer.j2, dest: podman-gitops.timer }
   notify: Reload systemd and restart gitops timer
+  become: true
 
 - name: Enable and start podman-gitops timer
-  ansible.builtin.systemd:
+  ansible.builtin.systemd_service:
     name: podman-gitops.timer
     enabled: true
     state: started
     daemon_reload: true
+  become: true

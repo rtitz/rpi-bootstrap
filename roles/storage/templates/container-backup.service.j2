@@ -1,9 +1,15 @@
-[Unit]
-Description=Daily compressed backup of container home directory
-RequiresMountsFor={{ storage_mount_path }}
+´[Unit]
+Description=Container Storage Btrfs Snapshot and Backup Service
+After=mnt-storage.mount mnt-storage-backup.mount
+Requires=mnt-storage.mount mnt-storage-backup.mount
 
 [Service]
 Type=oneshot
-CPUWeight=20
-IOWeight=20
+Environment="STORAGE_PATH={{ storage_mount_path }}"
+Environment="BACKUP_DIR={{ backup_destination }}"
+Environment="KEEP_COUNT={{ backup_keep_count | default(10) }}"
+Environment="KEEP_COUNT_BTRFS_SNAPSHOTS={{ backup_keep_count_btrfs_snapshots | default(21) }}"
+Environment="CONTAINERS_TO_STOP={{ backup_containers_to_stop_before_backup | default('') }}"
 ExecStart=/usr/local/bin/container-backup.sh
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle

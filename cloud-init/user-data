@@ -54,8 +54,9 @@ users:
     lock_passwd: true               # Disable raw password login vectors entirely
     passwd: "!"
     ssh_authorized_keys:
-      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF976V9tbvLrZGU03BHC6JoeKK4DQDYS/d+DJGLL7WlC
-      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7QqzkkT6U4FSZppPWr08GgNLkEKyhbiRweHYpIxkV6
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF976V9tbvLrZGU03BHC6JoeKK4DQDYS/d+DJGLL7WlC # Rene Titzmann (MacBook 2023)
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7QqzkkT6U4FSZppPWr08GgNLkEKyhbiRweHYpIxkV6 # Rene Titzmann (iPhone 2024-10-06)
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAWgweBNGrFkPJnBkArIRgXdxzixUqDq0skkRg/7Uu0 # id_ed25519_home (1Password shared SSH key)
 
 packages:
   - vim

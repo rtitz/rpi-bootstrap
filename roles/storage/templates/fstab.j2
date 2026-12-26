@@ -1,13 +1,8 @@
-# ==============================================================================
-# OPTIMIZED CLUSTER FLASH MEDIA FILE SYSTEM MATRIX (/etc/fstab)
-# DYNAMICALLY PROVISIONED VIA ANSIBLE CONFIGURATION MANAGEMENT
-# ==============================================================================
-
-# Main Core System Partitions (Preserves exact active system hardware identifiers)
+# Main Core System Partitions
 {{ ansible_facts['mounts'] | selectattr('mount', 'equalto', '/') | map(attribute='device') | first }}   /               ext4    noatime,commit=30,errors=remount-ro  0 1
 {{ ansible_facts['mounts'] | selectattr('mount', 'equalto', '/boot/firmware') | map(attribute='device') | first }}   /boot/firmware  vfat    defaults,noatime                     0 2
 
-# Volatile Speed Buffers (Safe RAM disk for rapid process scratch files)
-tmpfs            /tmp            tmpfs   defaults,noatime,nosuid,nodev,size=1G  0 0
-
-# Other
+# Volatile Speed Buffers (RAM disks to prevent SD card wear)
+tmpfs            /tmp            tmpfs   defaults,noatime,nosuid,nodev,size=1G      0 0
+tmpfs            /var/tmp        tmpfs   defaults,noatime,nosuid,nodev,size=256M    0 0
+tmpfs            /var/log        tmpfs   defaults,noatime,nosuid,nodev,size=256M    0 0
