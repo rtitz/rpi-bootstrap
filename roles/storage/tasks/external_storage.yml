@@ -105,13 +105,13 @@
     mode: '0644'
     content: |
       [Unit]
-      Description=Btrfs Cryptographic Scrub on {{ storage_mount_path }}
-      After=mnt-storage.mount
-      Requires=mnt-storage.mount
+      Description=Btrfs Cryptographic Scrub on {{ storage_root_mount_path }}
+      After={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
+      Requires={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
 
       [Service]
       Type=oneshot
-      ExecStart=/usr/bin/btrfs scrub start -B {{ storage_mount_path }}
+      ExecStart=/usr/bin/btrfs scrub start -B {{ storage_root_mount_path }}
       IOSchedulingClass=idle
       CPUSchedulingPolicy=idle
   become: true
