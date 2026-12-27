@@ -102,15 +102,25 @@ while IFS=$'\t' read -r name repo branch present enabled; do
         continue
     fi
 
-    # Check if Quadlet definitions changed on disk
+    # Compare file count and byte-for-byte contents before copying
     FILES_CHANGED=false
-    if ! diff -qr "$TARGET_QUADLET_DIR" <(printf '%s\n' "${QUADLET_FILES[@]}") >/dev/null 2>&1; then
-        rm -f "$TARGET_QUADLET_DIR"/*
-        cp "${QUADLET_FILES[@]}" "$TARGET_QUADLET_DIR/"
+    if [[ $(ls -1A "$TARGET_QUADLET_DIR" | wc -l) -ne ${#QUADLET_FILES[@]} ]]; then
         FILES_CHANGED=true
+    else
+        for f in "${QUADLET_FILES[@]}"; do
+            if ! cmp -s "$f" "$TARGET_QUADLET_DIR/$(basename "$f")"; then
+                FILES_CHANGED=true
+                break
+            fi
+        done
     fi
 
-    # Reload systemd if new/updated Quadlet files were copied
+    if [[ "$FILES_CHANGED" == "true" ]]; then
+        rm -f "$TARGET_QUADLET_DIR"/*
+        cp "${QUADLET_FILES[@]}" "$TARGET_QUADLET_DIR/"
+    fi
+
+    # Reload systemd only if new/updated Quadlet files were copied or Git changed
     if [[ "$FILES_CHANGED" == "true" || "$GIT_UPDATED" == "true" ]]; then
         systemctl daemon-reload
     fi

@@ -21,7 +21,7 @@ stacks:
     repo: git@github.com:rtitz/wallbox-monitor.git
     branch: main
     present: true
-    enabled: true
+    enabled: false
 
   - name: go-notify
     repo: git@github.com:rtitz/go-notify.git

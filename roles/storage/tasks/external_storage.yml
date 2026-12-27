@@ -82,7 +82,7 @@
   ansible.builtin.file:
     path: /var/lib/containers
     state: directory
-    mode: '0700'
+    mode: '0755' # 0755 = rwxr-xr-x (world readable and executable, but only owner can write) instead of 0700 (default); Needed for rootful Podman UserNS=auto mode for containers running as non-root users
     owner: root
     group: root
   become: true

@@ -22,7 +22,7 @@
     state: directory
     owner: root
     group: root
-    mode: '0700'
+    mode: '1777' # 1777 = sticky bit + rwxrwxrwx (world writable, but only owner can delete) instead of 0700 (default); Needed for rootful Podman UserNS=auto mode for containers running as non-root users
   become: true
 
 - name: Provision global Podman engine configuration (redirect TMPDIR to SSD)
@@ -47,6 +47,30 @@
       [storage.options]
       mountopt = "nodev,metacopy=on"
     dest: /etc/containers/storage.conf
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+
+# Needed to enable rootful Podman UserNS=auto mode for containers running as non-root users
+- name: Configure subuid range for rootful Podman UserNS=auto
+  ansible.builtin.lineinfile:
+    path: /etc/subuid
+    regexp: '^containers:'
+    line: 'containers:2147483647:2147483648'
+    create: true
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+
+# Needed to enable rootful Podman UserNS=auto mode for containers running as non-root users
+- name: Configure subgid range for rootful Podman UserNS=auto
+  ansible.builtin.lineinfile:
+    path: /etc/subgid
+    regexp: '^containers:'
+    line: 'containers:2147483647:2147483648'
+    create: true
     owner: root
     group: root
     mode: '0644'
