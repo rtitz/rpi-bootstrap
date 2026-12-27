@@ -22,7 +22,7 @@ btrfs_scrub_schedule: "*-*-01 01:00:00"     # Cryptographic bit rot check block 
 
 # Backup configuration
 backup_schedule: "*-*-* 04:00:00" # Main point-in-time snapshot and sync routine (Runs daily at 04:00 AM)
-backup_destination: "{{ storage_mount_path }}/backup"
+backup_destination: "/mnt/backup"
 backup_keep_count: 10
 backup_keep_count_btrfs_snapshots: 21
 backup_containers_to_stop_before_backup: "" # Space separated list of systemd service names to stop before backup and restart after backup

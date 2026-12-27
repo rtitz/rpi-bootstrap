@@ -1,12 +1,13 @@
-´[Unit]
+[Unit]
 Description=Container Storage Btrfs Snapshot and Backup Service
-After=mnt-storage.mount mnt-storage-backup.mount
-Requires=mnt-storage.mount mnt-storage-backup.mount
+After={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount {{ storage_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount {{ backup_destination | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
+Requires={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount {{ storage_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount {{ backup_destination | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
 
 [Service]
 Type=oneshot
 Environment="STORAGE_PATH={{ storage_mount_path }}"
 Environment="BACKUP_DIR={{ backup_destination }}"
+Environment="SNAPSHOT_DIR={{ storage_root_mount_path }}/@snapshots/storage"
 Environment="KEEP_COUNT={{ backup_keep_count | default(10) }}"
 Environment="KEEP_COUNT_BTRFS_SNAPSHOTS={{ backup_keep_count_btrfs_snapshots | default(21) }}"
 Environment="CONTAINERS_TO_STOP={{ backup_containers_to_stop_before_backup | default('') }}"

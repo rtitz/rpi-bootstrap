@@ -231,7 +231,7 @@ When external storage is enabled, Ansible creates three top-level Btrfs subvolum
 | --- | --- | --- |
 | `/mnt/btrfs_root` | `LABEL=data` (`subvolid=5`) | Top-level Btrfs pool for administrative tasks |
 | `/mnt/storage` | `LABEL=data` (`subvol=@storage`) | Persistent `app-data` and `gitops` repositories |
-| `/mnt/storage/backup` | `LABEL=data` (`subvol=@backup`) | Read-only Btrfs snapshots, `latest_mirror`, and `.tar.gz` archives |
+| `/mnt/backup` | `LABEL=data` (`subvol=@backup`) | Read-only Btrfs snapshots, `latest_mirror`, and `.tar.gz` archives |
 | `/var/lib/containers` | `LABEL=data` (`subvol=@containers`) | Rootful Podman images, overlay layers, and `/var/lib/containers/tmp` |
 | `/tmp` | `tmpfs` (`1G`) | Volatile general scratch space in RAM |
 | `/var/tmp` | `tmpfs` (`256M`) | Persistent-across-reboot temp path moved to RAM |

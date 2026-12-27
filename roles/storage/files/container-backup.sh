@@ -3,17 +3,17 @@ set -euo pipefail
 
 # Read configuration from systemd Environment= or fall back to standard defaults
 STORAGE_PATH="${STORAGE_PATH:-/mnt/storage}"
-BACKUP_DIR="${BACKUP_DIR:-${STORAGE_PATH}/backup}"
+BACKUP_DIR="${BACKUP_DIR:-/mnt/backup}"
+SNAPSHOT_DIR="${SNAPSHOT_DIR:-/mnt/btrfs_root/@snapshots/storage}"
 KEEP_COUNT="${KEEP_COUNT:-10}"
 KEEP_COUNT_BTRFS_SNAPSHOTS="${KEEP_COUNT_BTRFS_SNAPSHOTS:-21}"
 CONTAINERS_TO_STOP="${CONTAINERS_TO_STOP:-}"
 
-SNAPSHOT_DIR="${BACKUP_DIR}/snapshots"
 MIRROR_DIR="${BACKUP_DIR}/latest_mirror"
 TIMESTAMP=$(/usr/bin/date +%Y%m%d-%H%M%S)
 FINAL_FILENAME="${TIMESTAMP}_storage.tar.gz"
 
-# Ensure target directories exist inside @backup
+# Ensure target directories exist
 echo "Ensuring backup, snapshot, and mirror directories exist..."
 /usr/bin/mkdir -p "${BACKUP_DIR}" "${SNAPSHOT_DIR}" "${MIRROR_DIR}"
 
@@ -49,27 +49,16 @@ echo "Btrfs snapshot storage-${TIMESTAMP} completed successfully."
 # ==============================================================================
 # STEP 2: LIVE DIRECTORY MIRROR (rsync) & COMPRESSED ARCHIVE (tar.gz)
 # ==============================================================================
-TARGETS=()
-[ -d "${SNAPSHOT_DIR}/storage-${TIMESTAMP}/app-data" ] && TARGETS+=("app-data")
-[ -d "${SNAPSHOT_DIR}/storage-${TIMESTAMP}/gitops" ] && TARGETS+=("gitops")
+echo "Syncing entire @storage snapshot to ${MIRROR_DIR}..."
+/usr/bin/rsync -aHAX --delete "${SNAPSHOT_DIR}/storage-${TIMESTAMP}/" "${MIRROR_DIR}/"
 
-if [ ${#TARGETS[@]} -gt 0 ]; then
-    echo "Syncing ${TARGETS[*]} to ${MIRROR_DIR}..."
-    for dir in "${TARGETS[@]}"; do
-        /usr/bin/mkdir -p "${MIRROR_DIR}/${dir}"
-        /usr/bin/rsync -aHAX --delete "${SNAPSHOT_DIR}/storage-${TIMESTAMP}/${dir}/" "${MIRROR_DIR}/${dir}/"
-    done
+echo "Creating compressed archive ${FINAL_FILENAME}..."
+/usr/bin/tar --acls --xattrs -czf "${BACKUP_DIR}/TMP_storage.tar.gz" -C "${SNAPSHOT_DIR}/storage-${TIMESTAMP}" .
+/usr/bin/mv "${BACKUP_DIR}/TMP_storage.tar.gz" "${BACKUP_DIR}/${FINAL_FILENAME}"
 
-    echo "Creating compressed archive ${FINAL_FILENAME}..."
-    /usr/bin/tar --acls --xattrs -czf "${BACKUP_DIR}/TMP_storage.tar.gz" -C "${SNAPSHOT_DIR}/storage-${TIMESTAMP}" "${TARGETS[@]}"
-    /usr/bin/mv "${BACKUP_DIR}/TMP_storage.tar.gz" "${BACKUP_DIR}/${FINAL_FILENAME}"
-
-    cd "${BACKUP_DIR}"
-    /usr/bin/ln -sfn "${FINAL_FILENAME}" "latest_storage.tar.gz"
-    echo "Created archive ${FINAL_FILENAME} and updated latest_storage.tar.gz symlink."
-else
-    echo "No app-data or gitops directories found in snapshot; skipping rsync and tar."
-fi
+cd "${BACKUP_DIR}"
+/usr/bin/ln -sfn "${FINAL_FILENAME}" "latest_storage.tar.gz"
+echo "Created archive ${FINAL_FILENAME} and updated latest_storage.tar.gz symlink."
 
 # ==============================================================================
 # STEP 3: CLEANUP & RETENTION
@@ -83,7 +72,7 @@ echo "Cleaning up old archives and Btrfs snapshots..."
     | /usr/bin/head -n -"${KEEP_COUNT}" \
     | /usr/bin/xargs -r /usr/bin/rm -f
 
-# Rotate Btrfs snapshots inside @backup (keep newest KEEP_COUNT_BTRFS_SNAPSHOTS)
+# Rotate Btrfs snapshots inside @snapshots/storage (keep newest KEEP_COUNT_BTRFS_SNAPSHOTS)
 /usr/bin/find "${SNAPSHOT_DIR}" -maxdepth 1 -mindepth 1 -name "storage-*" \
     | /usr/bin/sort \
     | /usr/bin/head -n -"${KEEP_COUNT_BTRFS_SNAPSHOTS}" \

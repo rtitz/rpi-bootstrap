@@ -13,6 +13,7 @@
   loop:
     - "{{ storage_root_mount_path }}"
     - "{{ storage_mount_path }}"
+    - "{{ backup_destination }}"
     - /var/lib/containers
 
 - name: Mount Btrfs top-level root (subvolid=5) for subvolume management and snapshots
@@ -34,6 +35,7 @@
     - "@storage"
     - "@containers"
     - "@backup"
+    - "@snapshots"
 
 - name: Create missing Btrfs subvolumes
   ansible.builtin.command:
@@ -44,26 +46,16 @@
   loop_control:
     label: "{{ item.item }}"
 
-- name: Mount @storage subvolume via /etc/fstab
-  ansible.posix.mount:
-    path: "{{ storage_mount_path }}"
-    src: "LABEL={{ storage_label }}"
-    fstype: btrfs
-    opts: "{{ btrfs_mount_options }},subvol=@storage"
-    state: mounted
-  become: true
-  changed_when: false
-
-- name: Ensure backup mount-point directory exists inside @storage
+- name: Ensure snapshot target subdirectory exists inside @snapshots
   ansible.builtin.file:
-    path: "{{ backup_destination }}"
+    path: "{{ storage_root_mount_path }}/@snapshots/storage"
     state: directory
     mode: '0755'
     owner: root
     group: root
   become: true
 
-- name: Mount @backup and @containers subvolumes via /etc/fstab
+- name: Mount @storage, @backup, and @containers subvolumes via /etc/fstab
   ansible.posix.mount:
     path: "{{ item.path }}"
     src: "LABEL={{ storage_label }}"
@@ -72,6 +64,7 @@
     state: mounted
   become: true
   loop:
+    - { path: "{{ storage_mount_path }}", subvol: "@storage" }
     - { path: "{{ backup_destination }}", subvol: "@backup" }
     - { path: "/var/lib/containers", subvol: "@containers" }
   changed_when: false
@@ -105,7 +98,7 @@
     mode: '0644'
     content: |
       [Unit]
-      Description=Btrfs Cryptographic Scrub on {{ storage_root_mount_path }}
+      Description=Btrfs Scrub on {{ storage_root_mount_path }}
       After={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
       Requires={{ storage_root_mount_path | regex_replace('^/', '') | regex_replace('/', '-') }}.mount
 
