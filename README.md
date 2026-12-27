@@ -255,6 +255,62 @@ Instead of `podman-compose` or rootless user namespaces, workloads run as **root
 ansible-galaxy collection install ansible.posix community.general
 ```
 
+### Per-container rootless isolation (`UserNS=auto`) and hardening
+
+Although Podman and systemd manage units centrally from `/etc/containers/systemd/`, each `.container` file can independently choose whether it runs with host-level root privileges or inside an isolated, unprivileged user namespace:
+
+- **`UserNS=host`** — maps container UID `0` directly to host `root`. Use this only for workloads that require direct USB serial hardware passthrough (`AddDevice=`) or low-level host network capabilities (`NET_ADMIN` / `NET_RAW`), such as Home Assistant.
+- **`UserNS=auto`** — automatically allocates a unique, unprivileged host UID/GID range (`2147483647+`, configured via `/etc/subuid` and `/etc/subgid` in the `container-system` role). Even though the process runs as `root` inside the container, it executes as an unprivileged numeric UID on the Raspberry Pi host and cannot access host files or other containers' volumes.
+
+Appending `:U` to `Volume=` mounts (for example, `Volume=/mnt/storage/app-data/go-notify:/app/log:U`) instructs Podman to automatically update the host directory's UID/GID ownership on startup, making switching between `UserNS=host` and `UserNS=auto` a single-line change.
+
+#### Recommended hardening template for standalone services
+
+For self-contained workloads (such as compiled Go binaries) that do not need host hardware access or runtime package installation, combine `UserNS=auto` with a read-only root filesystem, capability dropping, and cgroup memory limits:
+
+```ini
+[Unit]
+Description=Example Hardened Service
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=localhost/example-service:latest
+ContainerName=example-service
+PublishPort=8080:8080
+Environment=TZ=Europe/Berlin
+
+# Run inside an isolated, unprivileged host UID/GID namespace
+UserNS=auto
+
+# Prevent privilege escalation and drop all Linux capabilities
+NoNewPrivileges=true
+DropCapability=ALL
+
+# Lock the container root filesystem to read-only (only /app/log and /tmp are writable)
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=64M
+
+# Automatically map host directory ownership to the container's UserNS UID
+Volume=/mnt/storage/app-data/example-service:/app/log:U
+
+LogDriver=journald
+
+[Service]
+Restart=always
+RestartSec=10
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
+```
+
+You can verify at runtime that a container is running under an unprivileged host UID with:
+
+```bash
+podman top <container-name> user huser
+```
+
 ---
 
 ## Typical flow
