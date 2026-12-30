@@ -23,9 +23,9 @@ btrfs_scrub_schedule: "*-*-01 01:00:00"     # Cryptographic bit rot check block 
 # Backup configuration
 backup_schedule: "*-*-* 04:00:00" # Main point-in-time snapshot and sync routine (Runs daily at 04:00 AM)
 backup_destination: "/mnt/backup"
-backup_keep_count: 10
+backup_keep_count: 7
 backup_keep_count_btrfs_snapshots: 21
-backup_containers_to_stop_before_backup: "" # Space separated list of systemd service names to stop before backup and restart after backup
+backup_containers_to_stop_before_backup: "grafana.service" # Space separated list of systemd service names to stop before backup and restart after backup
 
 podman_gitops_base_dir: "{{ storage_mount_path }}/gitops"
 podman_gitops_interval: "5min"

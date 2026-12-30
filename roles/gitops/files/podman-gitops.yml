@@ -15,13 +15,13 @@ stacks:
     repo: git@github.com:rtitz/solar-monitor.git
     branch: main
     present: true
-    enabled: false
+    enabled: true
 
   - name: wallbox-monitor
     repo: git@github.com:rtitz/wallbox-monitor.git
     branch: main
     present: true
-    enabled: false
+    enabled: true
 
   - name: go-notify
     repo: git@github.com:rtitz/go-notify.git
@@ -34,3 +34,9 @@ stacks:
     branch: main
     present: true
     enabled: false
+
+  - name: monitoring-stack
+    repo: git@github.com:rtitz/monitoring-stack.git
+    branch: main
+    present: true
+    enabled: true
