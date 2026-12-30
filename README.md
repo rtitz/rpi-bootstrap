@@ -176,15 +176,14 @@ After the prepared card is inserted into the Pi and powered on:
 Example SSH connection:
 
 ```bash
-ssh automation@192.168.1.11
+ssh automation@192.168.1.4
 ```
 
 The inventory file contains nodes. Update the host address and SSH key path for your environment:
 
 ```ini
 [rpi_nodes]
-node1 ansible_host=192.168.1.11
-node2 ansible_host=192.168.1.12
+node1 ansible_host=192.168.1.4
 
 [all:vars]
 ansible_user=automation
@@ -318,5 +317,5 @@ podman top <container-name> user huser
 1. Format the external SSD as Btrfs with label `data`.
 2. Prepare the OS image and copy the cloud-init bootstrap files onto the boot partition.
 3. Insert the media into the Pi and power it on.
-4. Verify SSH access as the `automation` user (`ssh automation@192.168.1.11`).
+4. Verify SSH access as the `automation` user (`ssh automation@192.168.1.4`).
 5. Run the Ansible playbook (`ansible-playbook -i inventory main.yml --ask-vault-pass`) to harden the OS, mount Btrfs subvolumes, and start the rootful Quadlet GitOps pipeline.
