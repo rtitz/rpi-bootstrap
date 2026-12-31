@@ -1,0 +1,49 @@
+---
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+  when: os_auto_update_enabled | bool
+
+- name: Enable periodic apt auto-upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "{{ '1' if (os_auto_update_enabled | bool) else '0' }}";
+      APT::Periodic::Unattended-Upgrade "{{ '1' if (os_auto_update_enabled | bool) else '0' }}";
+      APT::Periodic::AutocleanInterval "7";
+  become: true
+
+- name: Configure automatic reboot only when updates require it
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/51auto-upgrades-local
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+      Unattended-Upgrade::Automatic-Reboot "{{ 'true' if (os_auto_update_reboot | bool) else 'false' }}";
+      Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "{{ os_auto_update_reboot_time }}";
+      Unattended-Upgrade::Origins-Pattern {
+        "origin=Raspberry Pi Foundation";
+      };
+  become: true
+  when: os_auto_update_enabled | bool
+
+- name: Ensure apt-daily timers are active
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: "{{ os_auto_update_enabled | bool }}"
+    state: "{{ 'started' if (os_auto_update_enabled | bool) else 'stopped' }}"
+  loop:
+    - apt-daily.timer
+    - apt-daily-upgrade.timer
+  become: true

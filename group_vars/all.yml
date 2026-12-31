@@ -30,3 +30,7 @@ backup_containers_to_stop_before_backup: "grafana.service" # Space separated lis
 podman_gitops_base_dir: "{{ storage_mount_path }}/gitops"
 podman_gitops_interval: "5min"
 
+# Auto update configuration
+os_auto_update_enabled: true
+os_auto_update_reboot: false
+os_auto_update_reboot_time: "03:30"

@@ -170,3 +170,10 @@
     owner: root
     group: root
     mode: '0644'
+
+# ==============================================================================
+# AUTOMATIC OS UPDATES (UNATTENDED-UPGRADES)
+# ==============================================================================
+- name: Configure automatic OS updates
+  ansible.builtin.import_tasks: auto-update.yml
+

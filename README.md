@@ -48,6 +48,7 @@ The project does the following:
 └── roles/
     ├── common/
     │   ├── tasks/
+    │   |   ├── auto-update.yml
     │   │   └── main.yml
     │   └── templates/
     │       └── custom_aliases.sh.j2
@@ -305,9 +306,13 @@ WantedBy=multi-user.target
 ```
 
 You can verify at runtime that a container is running under an unprivileged host UID with:
-
 ```bash
 podman top <container-name> user huser
+```
+
+Or for all containers:
+```bash
+for c in $(sudo podman ps -q); do echo "=== $(sudo podman inspect --format '{{.Name}}' "$c") ==="; sudo podman top "$c" user huser | head -n 2; done
 ```
 
 ---
