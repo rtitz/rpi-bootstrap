@@ -39,7 +39,7 @@ stacks:
     repo: git@github.com:rtitz/duckdns.git
     branch: main
     present: true
-    enabled: true
+    enabled: false
 
   - name: monitoring-stack
     repo: git@github.com:rtitz/monitoring-stack.git
